@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enhanced Mapping Interface</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    body {
+      display: flex;
+      font-family: 'Roboto', sans-serif;
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      background-color: #f4f5f7;
+    }
+
+    /* Panels */
+    .panel {
+      flex: 1;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      background-color: #fff;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    .panel h3 {
+      text-align: center;
+      font-weight: 500;
+      color: #555;
+      margin-bottom: 20px;
+    }
+
+    /* Middle Mapping Panel */
+    .middle-panel {
+      flex: 1.5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background-color: #e9ecef;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      padding: 20px;
+      position: relative;
+    }
+
+    .middle-content {
+      font-size: 18px;
+      color: #555;
+      text-align: center;
+      font-weight: 500;
+    }
+
+    .action-buttons {
+      margin-top: 20px;
+    }
+
+    .action-button {
+      padding: 10px 20px;
+      background-color: #007bff;
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      margin: 0 5px;
+    }
+
+    .action-button:hover {
+      background-color: #0056b3;
+    }
+
+    /* Items */
+    .item {
+      margin: 10px 0;
+      padding: 10px;
+      background: #f8f9fa;
+      border: 1px solid #ddd;
+      border-radius: 5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+
+    .item:hover {
+      background-color: #e9ecef;
+      border-color: #007bff;
+    }
+
+    /* Add Buttons */
+    .add-item {
+      margin: 20px 0;
+      padding: 10px;
+      background: #28a745;
+      color: white;
+      text-align: center;
+      cursor: pointer;
+      border: none;
+      border-radius: 5px;
+      font-size: 14px;
+    }
+
+    .add-item:hover {
+      background: #218838;
+    }
+  </style>
+</head>
+<body>
+  <div id="left-panel" class="panel">
+    <h3>Input Items</h3>
+    <div id="left-items">
+      <!-- Items will go here -->
+    </div>
+    <button id="add-left-item" class="add-item">+ Add Item</button>
+  </div>
+
+  <div id="middle-panel" class="middle-panel">
+    <div class="middle-content">Drag & Drop to Connect Items</div>
+    <div class="action-buttons">
+      <button class="action-button" id="clear-btn">Clear</button>
+      <button class="action-button" id="save-btn">Save</button>
+    </div>
+  </div>
+
+  <div id="right-panel" class="panel">
+    <h3>Output Vars</h3>
+    <div id="right-items">
+      <!-- Vars will go here -->
+    </div>
+    <button id="add-right-item" class="add-item">+ Add Var</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leader-line/1.0.7/leader-line.min.js"></script>
+  <script>
+    // JavaScript logic
+
+    // Add items dynamically
+    document.getElementById('add-left-item').addEventListener('click', () => {
+      const newItem = document.createElement('div');
+      newItem.className = 'item';
+      newItem.textContent = `Item ${document.querySelectorAll('#left-items .item').length + 1}`;
+      document.getElementById('left-items').appendChild(newItem);
+    });
+
+    document.getElementById('add-right-item').addEventListener('click', () => {
+      const newItem = document.createElement('div');
+      newItem.className = 'item';
+      newItem.textContent = `Var ${document.querySelectorAll('#right-items .item').length + 1}`;
+      document.getElementById('right-items').appendChild(newItem);
+    });
+
+    // Logic for connections
+    let selected = null;
+    const connections = [];
+
+    document.addEventListener('click', (e) => {
+      if (e.target.classList.contains('item')) {
+        if (selected) {
+          // Connect items
+          const line = new LeaderLine(selected, e.target, {
+            color: 'blue',
+            size: 2,
+          });
+          connections.push(line);
+          selected = null;
+        } else {
+          // Select an item
+          selected = e.target;
+        }
+      }
+    });
+
+    // Clear all connections
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      connections.forEach((line) => line.remove());
+      connections.length = 0;
+    });
+
+    // Save mappings (example: log to console)
+    document.getElementById('save-btn').addEventListener('click', () => {
+      console.log('Mappings saved:', connections.length, 'connections.');
+    });
+  </script>
+</body>
+</html>

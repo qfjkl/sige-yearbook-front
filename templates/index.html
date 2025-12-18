@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Yearbook</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.8.1/font/bootstrap-icons.min.css" />
+    <link href="{{ url_for('static', filename='css/font-awesome/all.min.css') }}" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='css/bootstrap.min.css') }}" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='css/map-feature.css') }}" rel="stylesheet" />
+
+    <!-- Blockly (required for the Blocks filter UI) -->
+    <!-- <script src="https://unpkg.com/blockly/blockly.min.js"></script> -->
+    <script src="{{ url_for('static', filename='js/blockly.min.js') }}"></script>
+
+    <style>
+      .custom-header {
+        background-color: linear-gradient(90deg, #28a745, #218838);
+      }
+      .custom-export-btn {
+        background-color: #218838;
+        border-color: #218838;
+      }
+      #htmlTableContainer {
+        max-height: 400px;
+        overflow-y: auto;
+        overflow-x: auto;
+      }
+      .tooltip-inner {
+        background-color: red !important;
+        color: white;
+      }
+      #modal-suggestions {
+        max-height: 300px;
+        overflow-y: auto;
+      }
+      #toolbar {
+        border-radius: 5px;
+        background-color: #f8f9fa;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 5px 2px;
+        gap: 4px;
+      }
+      #toolbar .dropdown-menu {
+        z-index: 1050;
+        min-width: 150px;
+        max-width: 200px;
+        word-wrap: break-word;
+      }
+      .btn {
+        transition: all 0.3s ease;
+      }
+      .btn:hover {
+        transform: scale(1.05);
+      }
+      .dropdown-menu {
+        border-radius: 0.5rem;
+        animation: fadeIn 0.3s ease-in-out;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(-10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      .modal-backdrop.show {
+        z-index: 1040;
+      }
+      /* Ensure nested modals stack above Blockly overlays */
+      #valuePickerModal {
+        z-index: 1070;
+      }
+      #autocompleteModal {
+        z-index: 1080;
+      }
+      #spinnerModal {
+        z-index: 1090;
+      }
+      /* Blockly injects very large z-index values (Bootstrap3 era). Override so dropdowns/tooltips
+         don't float above higher-priority modals like Autocomplete/Value Picker. */
+      .blocklyWidgetDiv,
+      .blocklyDropDownDiv,
+      .blocklyTooltipDiv {
+        z-index: 1060 !important;
+      }
+      .highlight-selection {
+        background-color: #e9f9ea;
+        border: 3px dashed greenyellow;
+      }
+      /* Blocks UI helpers */
+      #filterBlocklyDiv {
+        height: 420px;
+        width: 100%;
+        background: #ffffff;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+      }
+      #filterBlocksSql,
+      #filterBlocksAst {
+        max-height: 160px;
+        overflow: auto;
+        background: #0b1220;
+        color: #e5e7eb;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 12px;
+        margin: 0;
+      }    
+        /* ===== Filter modal (bigger) ===== */
+        #filterModal .modal-dialog{
+        max-width: 95vw;
+        }
+        #filterModal .modal-content{
+        border-radius: 16px;
+        }
+        #filterModal .modal-body{
+        max-height: 80vh;
+        overflow: auto;
+        }
+
+
+        #filterModal .modal-dialog{
+        height: 92vh;
+        }
+        #filterModal .modal-content{
+        height: 92vh;
+        }
+
+        /* ===== Blockly workspace: more room ===== */
+        #filterBlocklyDiv{
+        height: 680px !important;
+        }
+
+        /* ===== Value Picker aesthetics ===== */
+        #valuePickerModal .modal-content{
+        border-radius: 18px;
+        }
+        #valuePickerModal .modal-header{
+        border-top-left-radius: 18px;
+        border-top-right-radius: 18px;
+        }
+        #valuePickerModal #valuePickerList{
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        }
+        #valuePickerModal #valuePickerList .list-group-item{
+        padding: .5rem .75rem;
+        border-color: #eef2f7;
+        }
+        #valuePickerModal #valuePickerList .list-group-item:hover{
+        background: #f8fafc;
+        }
+
+
+        /* ===== Blockly controls position (zoom/trash) ===== */
+        #filterBlocklyDiv .blocklyZoom {
+        top: 12px !important;
+        bottom: auto !important;
+        right: 12px !important;
+        }
+        #filterBlocklyDiv .blocklyTrash {
+        top: 12px !important;
+        bottom: auto !important;
+        right: 78px !important;
+        }
+        #filterBlocklyDiv .blocklyToolboxDiv {
+        border-right: 1px solid #e5e7eb;
+        }
+
+    </style>
+
+    <script>
+      let allTablesProps = {};
+      let allTablesPropsWithTypes = {};
+
+      fetch("/data/tables_properties")
+        .then((response) => response.json())
+        .then((tables_properties) => {
+          tables_properties.forEach((table_data) => {
+            const { columns, id } = table_data;
+            for (const columnName in columns) {
+              if (Object.prototype.hasOwnProperty.call(columns, columnName) && columnName !== "rows_count") {
+                allTablesProps[`${id}.${columnName}`] = columns[columnName];
+              }
+            }
+          });
+          allTablesPropsWithTypes = allTablesProps;
+          allTablesProps = Object.keys(allTablesProps);
+        })
+        .catch((err) => console.log(err));
+    </script>
+  </head>
+
+  <body>
+    <!-- Table Container -->
+    <div class="container-fluid d-flex flex-column justify-content-center align-items-center" style="min-height: 70vh;">
+      <main class="col-md-12 ms-sm-auto col-lg-12 px-md-4">
+
+        <!-- Form Section -->
+        <div class="container-fluid bg-light p-4 rounded shadow-sm mb-4">
+          <h5 class="fw-bold text-success mb-3">Table Configuration</h5>
+
+          <div class="row gy-3 gx-4 align-items-center justify-content-center">
+            <div class="col-md-6">
+              <div class="form-floating">
+                <input type="text" class="form-control shadow-sm table-id" id="floatingInputGrid" placeholder="Table ID" />
+                <label for="floatingInputGrid"><i class="bi bi-ui-checks-grid"></i> Table ID</label>
+              </div>
+            </div>
+
+            <div class="col-md-6">
+              <div class="form-floating">
+                <select class="form-select shadow-sm table_aggregate_func" id="floatingSelectGrid" aria-label="Aggregate Function">
+                  <option value="COUNT">COUNT</option>
+                  <option value="SUM">SUM</option>
+                </select>
+                <label for="floatingSelectGrid"><i class="bi bi-graph-up"></i> Aggregate Function</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Table Section -->
+        <div class="table-responsive shadow rounded p-3 mb-4 bg-white">
+          <h5 class="fw-bold text-success mb-3">Layout Disposition</h5>
+
+          <div id="toolbar" class="d-flex mx-auto gap-2 align-items-center">
+            <div class="dropdown">
+              <button class="btn btn-outline-success dropdown-toggle shadow-sm" type="button" id="applyFunctionMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-union"></i> Apply Funtion
+              </button>
+              <ul class="dropdown-menu dropdown-menu-success">
+                <li><a class="dropdown-item" href="#" id="applyRegionFunc">REGION</a></li>
+                <li><a class="dropdown-item" href="#" id="applyDepartementFunc">DEPARTEMENT</a></li>
+                <li><a class="dropdown-item" href="#" id="applyArrondissementFunc">ARRONDISSEMENT</a></li>
+              </ul>
+            </div>
+
+            <div class="dropdown">
+              <button class="btn btn-outline-success dropdown-toggle shadow-sm" type="button" id="mergeMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-union"></i> Merge Tools
+              </button>
+              <ul class="dropdown-menu dropdown-menu-success">
+                <li><a class="dropdown-item" href="#" id="mergeCells">Merge Cells</a></li>
+                <li><a class="dropdown-item" href="#" id="unmergeCells">Unmerge Cells</a></li>
+              </ul>
+            </div>
+
+            <div class="dropdown">
+              <button class="btn btn-outline-success dropdown-toggle shadow-sm" type="button" id="rowColumnMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-grid-3x3-gap"></i> Row/Column Tools
+              </button>
+              <ul class="dropdown-menu dropdown-menu-success">
+                <li><a class="dropdown-item" href="#" id="addRow">Add Row</a></li>
+                <li><a class="dropdown-item" href="#" id="removeRow">Remove Row</a></li>
+                <li><a class="dropdown-item" href="#" id="addColumn">Add Column</a></li>
+                <li><a class="dropdown-item" href="#" id="removeColumn">Remove Column</a></li>
+              </ul>
+            </div>
+
+            <button type="button" class="btn btn-outline-success" id="showStyleModal">Style</button>
+            <button type="button" class="btn btn-outline-success" id="showMappingModal">Map Custom Variable</button>
+            <button type="button" class="btn btn-outline-success" id="addExtraField">Add Extra field</button>
+
+            <button class="btn btn-outline-danger shadow-sm" id="undoAction">
+              <i class="bi bi-arrow-counterclockwise"></i> Undo
+            </button>
+          </div>
+
+          <table id="dynamicTable" class="table table-bordered table-striped text-center align-middle mt-3">
+            <tr>
+              <td><input type="text" class="form-control autocomplete-input" placeholder="Cell 1" /></td>
+              <td><input type="text" class="form-control autocomplete-input" placeholder="Cell 2" /></td>
+            </tr>
+            <tr>
+              <td><input type="text" class="form-control autocomplete-input" placeholder="Cell 3" /></td>
+              <td><input type="text" class="form-control autocomplete-input" placeholder="Cell 4" /></td>
+            </tr>
+          </table>
+        </div>
+
+        <!-- Action Buttons Section -->
+        <div class="container-fluid bg-white p-4 rounded shadow-sm mb-4">
+          <h5 class="fw-bold text-success mb-3">Query Configuration</h5>
+          <div class="row gy-3 gx-4 justify-content-center align-items-center">
+            <div class="col-md-6">
+              <button class="btn btn-outline-success btn-lg w-100 shadow-sm d-flex align-items-center justify-content-center gap-2"
+                      type="button" data-bs-toggle="modal" data-bs-target="#filterModal">
+                <i class="bi bi-funnel"></i>
+                <span>Filter Data</span>
+              </button>
+            </div>
+
+            <div class="col-md-6">
+              <button class="btn btn-outline-success btn-lg w-100 shadow-sm d-flex align-items-center justify-content-center gap-2"
+                      type="button" data-bs-toggle="modal" data-bs-target="#sortModal">
+                <i class="bi bi-sort-alpha-down"></i>
+                <span>Sort Data</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Save Table Button -->
+        <div class="text-center mt-4">
+          <button class="btn btn-outline-success btn-lg" type="button" id="validateTemplateBtn">
+            <i class="bi bi-check-circle"></i> Validate Template
+          </button>
+          <button class="btn btn-success btn-lg save_table" type="button">
+            <i class="bi bi-check2-circle"></i> Save Table
+          </button>
+          <button type="button" class="btn btn-success btn-lg" data-bs-toggle="modal" data-bs-target="#previewModal">
+            <i class="bi bi-eye"></i> Preview table
+          </button>
+        </div>
+      </main>
+    </div>
+
+    <!-- Saved filters preview (optional) -->
+    <div id="filters" class="container-fluid mb-3"></div>
+
+    <!-- Filter Modal -->
+    <div class="modal fade" id="filterModal" tabindex="-1" aria-labelledby="filterModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="filterModalLabel">Add Filters</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3" style="background-color: #f9f9f9;">
+            <!-- Tabs: Table / Blocks -->
+            <ul class="nav nav-tabs mb-3" id="filterUiTabs" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="filters-table-tab" data-bs-toggle="tab" data-bs-target="#filtersTablePane" type="button" role="tab">
+                  Table
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button class="nav-link" id="filters-blocks-tab" data-bs-toggle="tab" data-bs-target="#filtersBlocksPane" type="button" role="tab">
+                  Blocks
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button class="nav-link" id="filters-preview-tab" data-bs-toggle="tab" data-bs-target="#filtersPreviewPane" type="button" role="tab">
+                  Preview
+                </button>
+              </li>
+            </ul>
+
+            <div class="tab-content">
+              <!-- TABLE PANE (existing implementation) -->
+              <div class="tab-pane fade show active" id="filtersTablePane" role="tabpanel">
+                <div class="d-flex justify-content-center mb-3">
+                  <button id="addFilter" onclick="addFilterRow(this)" class="btn btn-success shadow-sm d-flex align-items-center gap-2">
+                    <i class="bi bi-plus-circle"></i>
+                    <span>Add Filter</span>
+                  </button>
+                </div>
+
+                <table class="table table-bordered align-middle">
+                  <thead class="table-success">
+                    <tr>
+                      <th scope="col">COLUMNS</th>
+                      <th scope="col">TYPE</th>
+                      <th scope="col">OPERATORS</th>
+                      <th scope="col">VALUES</th>
+                      <th scope="col">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody id="filterTableBody"></tbody>
+                </table>
+              </div>
+
+              <!-- BLOCKS PANE (new scratch-like builder) -->
+              <div class="tab-pane fade" id="filtersBlocksPane" role="tabpanel">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                  <button type="button" class="btn btn-outline-success btn-sm" id="btnBlocksCompile">Compile</button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="btnBlocksFromTable" title="Convert current Table filters to blocks (best effort)">
+                    From Table
+                  </button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="btnBlocksClear">Clear</button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="btnBlocksExport">Copy JSON</button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="btnBlocksImport">Load JSON</button>
+                </div>
+
+                <div id="filterBlocklyDiv"></div>
+
+                <div class="row mt-3 g-2">
+                  <div class="col-md-6">
+                    <small class="text-muted">SQL preview</small>
+                    <pre id="filterBlocksSql">-- Compile to see SQL</pre>
+                  </div>
+                  <div class="col-md-6">
+                    <small class="text-muted">AST preview</small>
+                    <pre id="filterBlocksAst">{}</pre>
+                  </div>
+                </div>
+
+                <!-- Hidden toolbox -->
+                <xml id="filterBlocklyToolbox" style="display:none">
+                  <category name="Where" colour="#0f766e">
+                    <block type="where_root"></block>
+                  </category>
+                  <category name="Groups" colour="#7c3aed">
+                    <block type="term_group"></block>
+                    <block type="term_not"></block>
+                  </category>
+                  <category name="Conditions" colour="#2563eb">
+                    <block type="term_condition"></block>
+                  </category>
+                  <category name="Operators" colour="#16a34a">
+                    <block type="op_and"></block>
+                    <block type="op_or"></block>
+                  </category>
+                </xml>
+              </div>
+
+              <!-- PREVIEW PANE (generated table result) -->
+              <div class="tab-pane fade" id="filtersPreviewPane" role="tabpanel">
+                <div id="filtersPreviewContainer" class="border rounded bg-white p-2" style="max-height: 60vh; overflow: auto;">
+                  <p class="text-muted mb-0">No preview yet.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2 save-filter-btn">
+              Save Filters <i class="bi bi-check-lg"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Autocomplete Modal -->
+    <div class="modal fade" id="autocompleteModal" tabindex="-1" aria-labelledby="autocompleteModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="autocompleteModalLabel">Search Variables</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3" style="background-color: #f9f9f9;">
+            <input type="text" id="modal-input" class="form-control shadow-sm mb-3" placeholder="Search Variables..." autocomplete="off" spellcheck="false" />
+            <div id="modal-suggestions" class="list-group" style="max-height: 300px; overflow-y: auto; border: 1px solid #28a745; border-radius: 5px;"></div>
+          </div>
+
+          <div class="modal-footer d-flex justify-content-end" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2 choose-selection" data-bs-dismiss="modal">Select</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Value Picker Modal (v3: list + custom) -->
+    <div class="modal fade" id="valuePickerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered" style="max-width: 980px;">
+        <div class="modal-content shadow-lg border-0">
+        <div class="modal-header text-white" style="background: linear-gradient(90deg, #2563eb, #1d4ed8);">
+            <h5 class="modal-title fw-bold">Select value(s)</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+
+        <div class="modal-body px-4 py-3" style="background-color:#f8fafc;">
+            <ul class="nav nav-tabs mb-3" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="valuePickerTabListBtn" data-bs-toggle="tab" data-bs-target="#valuePickerTabList" type="button" role="tab">
+                Values
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="valuePickerTabCustomBtn" data-bs-toggle="tab" data-bs-target="#valuePickerTabCustom" type="button" role="tab">
+                Custom
+                </button>
+            </li>
+            </ul>
+
+            <div class="tab-content">
+            <!-- LIST TAB -->
+            <div class="tab-pane fade show active" id="valuePickerTabList" role="tabpanel">
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                <div class="input-group input-group-sm" style="max-width: 560px;">
+                    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                    <input type="text" id="valuePickerSearch" class="form-control" placeholder="Search values..." autocomplete="off" spellcheck="false" />
+                </div>
+
+                <div class="btn-group btn-group-sm" role="group" aria-label="Bulk selection">
+                    <button class="btn btn-outline-primary" type="button" id="valuePickerSelectAll">
+                    <i class="bi bi-check2-square me-1"></i>Select all
+                    </button>
+                    <button class="btn btn-outline-primary" type="button" id="valuePickerSelectNone">
+                    <i class="bi bi-square me-1"></i>Select none
+                    </button>
+                    <button class="btn btn-outline-secondary" type="button" id="valuePickerClear">
+                    <i class="bi bi-x-circle me-1"></i>Clear
+                    </button>
+                </div>
+
+                <span class="badge text-bg-primary ms-auto">
+                    <i class="bi bi-check-circle me-1"></i>
+                    Selected: <span id="valuePickerSelectedCount">0</span>
+                </span>
+                </div>
+
+                <div id="valuePickerMeta" class="text-muted small mb-2"></div>
+
+                <div id="valuePickerList" class="list-group" style="max-height: 420px; overflow:auto; border-radius: 10px;"></div>
+
+                <div class="d-flex justify-content-center mt-2">
+                <button class="btn btn-outline-secondary btn-sm" type="button" id="valuePickerLoadMore" style="display:none;">
+                    Load more
+                </button>
+                </div>
+            </div>
+
+            <!-- CUSTOM TAB -->
+            <div class="tab-pane fade" id="valuePickerTabCustom" role="tabpanel">
+                <div class="rounded-3 p-3 bg-white border">
+                <div class="d-flex gap-2 align-items-center">
+                    <input id="valuePickerCustomInput" class="form-control" placeholder="Enter value…" />
+                    <button id="valuePickerCustomAdd" class="btn btn-primary" type="button">
+                    <i class="bi bi-plus-circle me-1"></i>Add
+                    </button>
+                </div>
+                <div class="text-muted small mt-2" id="valuePickerCustomHelp"></div>
+                <div class="text-muted small mt-1">
+                    Tip: You can add a custom value, then switch back to “Values” to review your selection.
+                </div>
+                </div>
+            </div>
+            </div>
+        </div>
+
+        <div class="modal-footer" style="background-color:#eff6ff;">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-primary" id="valuePickerSelect">
+            Apply <i class="bi bi-check-lg ms-1"></i>
+            </button>
+        </div>
+        </div>
+    </div>
+    </div>
+
+
+    <!-- Mapping Modal -->
+    <div class="modal fade" id="mappingModal" tabindex="-1" role="dialog" aria-labelledby="mappingModalLabel" aria-hidden="false">
+      <div class="modal-dialog modal-dialog-top modal-xl">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="mappingModalLabel">Data Mapping Interface</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3" id="jsplumb-container" style="background-color: #f9f9f9; display: flex; gap: 20px;">
+            <div class="panel" id="left-panel" style="border: 1px solid #28a745; border-radius: 8px; padding: 15px; flex: 1;">
+              <div class="panel-header mb-2 fw-bold" style="color: #28a745;">
+                <i class="fas fa-database me-2"></i> Source Fields
+              </div>
+              <div class="add-item-container mb-3">
+                <button id="add-left-item" class="btn btn-outline-success">
+                  <i class="fas fa-plus"></i> Add Source Field
+                </button>
+              </div>
+              <ul id="left-items" class="item-list list-unstyled"></ul>
+            </div>
+
+            <div class="panel" id="middle-panel" style="display: flex; align-items: center; justify-content: center; flex: 0.2; border: 1px dashed #28a745; border-radius: 8px; padding: 15px; background-color: #f0fff0;">
+              <i class="fas fa-arrows-alt-h" style="font-size: 1.5rem; color: #28a745;"></i>
+            </div>
+
+            <div class="panel" id="right-panel" style="border: 1px solid #28a745; border-radius: 8px; padding: 15px; flex: 1;">
+              <div class="panel-header mb-2 fw-bold" style="color: #28a745;">
+                <i class="fas fa-table me-2"></i> Target Fields
+              </div>
+              <div class="add-item-container mb-3">
+                <button id="add-right-item" class="btn btn-outline-success">
+                  <i class="fas fa-plus"></i> Add Target Field
+                </button>
+              </div>
+              <ul id="right-items" class="item-list list-unstyled"></ul>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2" id="save-mapping" data-bs-dismiss="modal">Save Mapping</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sort Modal -->
+    <div class="modal fade" id="sortModal" tabindex="-1" aria-labelledby="sortModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="sortModalLabel">Sort Options</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3" style="background-color: #f9f9f9;">
+            <div class="d-flex justify-content-center mb-3">
+              <button id="addSort" class="btn btn-success shadow-sm d-flex align-items-center gap-2">
+                <i class="bi bi-plus-circle"></i>
+                <span>Add Sort</span>
+              </button>
+            </div>
+
+            <table class="table table-bordered align-middle">
+              <thead class="table-success">
+                <tr>
+                  <th scope="col">NAME OF VARIABLE</th>
+                  <th scope="col">DIRECTION</th>
+                  <th scope="col">ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="sortTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="modal-footer" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2 save-sort-btn">
+              Save Changes <i class="bi bi-check-lg"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Extra Field Modal (required by script.js) -->
+    <div class="modal fade" id="extraFieldModal" tabindex="-1" aria-labelledby="extraFieldModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="extraFieldModalLabel">Extra Field Configuration</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3">
+            <form>
+              <div class="form-floating mb-4">
+                <input type="text" class="form-control shadow-sm rounded-pill border-success focus-ring" id="cellTitle" placeholder="Cell Title" />
+                <label for="cellTitle"><i class="bi bi-ui-checks-grid"></i> Cell Title</label>
+                <small class="form-text text-success">Enter a descriptive title for the cell.</small>
+              </div>
+
+              <div class="form-floating mb-4">
+                <select class="form-select shadow-sm rounded-pill border-success focus-ring" id="aggregateFunctionSelectForExtraField" aria-label="Select Aggregate Function">
+                  <option value="COUNT">COUNT</option>
+                  <option value="SUM">SUM</option>
+                </select>
+                <label for="aggregateFunctionSelectForExtraField"><i class="bi bi-graph-up"></i> Aggregate Function</label>
+                <small class="form-text text-success">Choose how data will be aggregated.</small>
+              </div>
+            </form>
+          </div>
+
+          <div class="modal-footer" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2">Apply</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Style Modal (required by script.js) -->
+    <div class="modal fade" id="styleModal" tabindex="-1" aria-labelledby="styleModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow-lg border-0">
+          <div class="modal-header text-white" style="background: linear-gradient(90deg, #28a745, #218838);">
+            <h5 class="modal-title fw-bold" id="styleModalLabel">Style Options</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body px-4 py-3" style="background-color: #f9f9f9;">
+            <table class="table table-borderless align-middle">
+              <thead>
+                <tr>
+                  <th scope="col" style="color: #218838; width: 30%;">Option</th>
+                  <th scope="col" style="color: #218838; width: 70%;">Controls</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Vertical Align</strong></td>
+                  <td>
+                    <div class="btn-group" role="group" aria-label="Vertical align options">
+                      <input type="radio" class="btn-check" name="vertical-align" id="verticalAlignTopStyleModal" autocomplete="off" />
+                      <label class="btn btn-outline-success" for="verticalAlignTopStyleModal">Top</label>
+
+                      <input type="radio" class="btn-check" name="vertical-align" id="verticalAlignMiddleStyleModal" checked autocomplete="off" />
+                      <label class="btn btn-outline-success" for="verticalAlignMiddleStyleModal">Middle</label>
+
+                      <input type="radio" class="btn-check" name="vertical-align" id="verticalAlignBottomStyleModal" autocomplete="off" />
+                      <label class="btn btn-outline-success" for="verticalAlignBottomStyleModal">Bottom</label>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td><strong>Horizontal Align</strong></td>
+                  <td>
+                    <div class="btn-group" role="group" aria-label="Horizontal align options">
+                      <input type="radio" class="btn-check" name="horizontal-align" id="horizontalAlignLeft" checked autocomplete="off" />
+                      <label class="btn btn-outline-success" for="horizontalAlignLeft">Left</label>
+
+                      <input type="radio" class="btn-check" name="horizontal-align" id="horizontalAlignCenter" autocomplete="off" />
+                      <label class="btn btn-outline-success" for="horizontalAlignCenter">Center</label>
+
+                      <input type="radio" class="btn-check" name="horizontal-align" id="horizontalAlignRight" autocomplete="off" />
+                      <label class="btn btn-outline-success" for="horizontalAlignRight">Right</label>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td><strong>Background Color</strong></td>
+                  <td>
+                    <div class="d-flex align-items-center gap-3">
+                      <input type="color" id="backgroundColorPicker" class="form-control form-control-color" value="#28a745" title="Choose your background color" />
+                      <button class="btn btn-success shadow-sm" id="applyBackgroundColor">Apply</button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td><strong>Text Color</strong></td>
+                  <td>
+                    <div class="d-flex align-items-center gap-3">
+                      <input type="color" id="textColorPicker" class="form-control form-control-color" value="#000000" title="Choose your text color" />
+                      <button class="btn btn-success shadow-sm" id="applyTextColor">Apply</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="modal-footer" style="background-color: #e9f7ea;">
+            <button type="button" class="btn btn-outline-success rounded-pill px-4 py-2" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success rounded-pill px-4 py-2">Apply</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spinner Modal -->
+    <div class="modal fade" id="spinnerModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+      <div class="modal-dialog modal-dialog-centered justify-content-center">
+        <div class="modal-content border-0 bg-white">
+          <div class="modal-body text-center">
+            <div class="spinner-border text-success" role="status" style="width: 4rem; height: 4rem;">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3">Loading data, please wait...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Preview Modal -->
+    <div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="exportModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header custom-header">
+            <h5 class="modal-title" id="exportModalLabel">Export Table</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+
+          <div class="modal-body">
+            <div class="mb-3 d-flex align-items-center">
+              <label for="exportFormat" class="form-label me-2">Export Format:</label>
+              <select class="form-select me-2" id="exportFormat" style="width: auto;">
+                <option value="json">JSON</option>
+                <option value="excel">EXCEL</option>
+                <option value="stata">STATA</option>
+                <option value="docx">DOCX</option>
+              </select>
+              <button type="button" class="btn btn-success" id="exportBtn">Export</button>
+            </div>
+
+            <div id="htmlTableContainer">
+              <p>No table loaded.</p>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dependencies -->
+    <script src="{{ url_for('static', filename='js/jquery-3.2.1.slim.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/jsplumb.min.js') }}"></script>
+
+    <script src="{{ url_for('static', filename='js/mapping-manager.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/filters-utils.js') }}"></script>
+
+    <!-- NEW: value picker + table filters patches (EQ/NEQ UI only; IN/NOT IN computed automatically) -->
+    <script src="{{ url_for('static', filename='js/filters-ui-enhancements.js') }}"></script>
+
+    <!-- NEW: bridge that binds the Blocks UI to your existing filter logic -->
+    <script src="{{ url_for('static', filename='js/filters-blockly-bridge.js') }}"></script>
+  </body>
+</html>

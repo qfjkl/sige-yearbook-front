@@ -1,0 +1,74 @@
+    #mappingModal .modal-dialog {
+        height: auto;
+    }
+
+    #mappingModal .modal-content {
+      height: 100%;
+    }
+
+    #mappingModal .modal-body {
+      /* display: flex; */
+      display: flex;
+      height: 100%;
+      overflow-y: auto;
+      justify-content: space-between; /* Ensure the panels are spaced equally */
+    }
+
+    .panel {
+      flex: 1;
+      padding: 10px;
+      background-color: #f8f9fa;
+      border: 2px solid #e5e843;
+      border-radius: 5px;
+      margin: 10px;
+      display: flex;
+      height: auto;
+      flex-direction: column;
+      /* overflow: hidden; */
+    }
+
+    .panel-header {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+    }
+
+    .add-item-container {
+      margin-bottom: 10px;
+    }
+
+    .item-list {
+      flex: 1;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .item {
+      margin: 5px 0;
+      padding: 10px;
+      background: #ffffff;
+      border: 1px solid #ced4da;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .item input {
+      border: none;
+      background: transparent;
+      width: 100%;
+    }
+
+    .delete-btn {
+      background: transparent;
+      border: none;
+      color: red;
+      font-size: 16px;
+      cursor: pointer;
+    }

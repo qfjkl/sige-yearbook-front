@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Scratch-like Filters (compact + colors)</title>
+
+  <script src="https://unpkg.com/blockly/blockly.min.js"></script>
+
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    .wrap { display: grid; grid-template-columns: 62% 38%; height: 100vh; }
+    #blocklyDiv { height: 100%; width: 100%; }
+    .side { border-left: 1px solid #ddd; padding: 12px; background: #fafafa; display: grid; gap: 10px; grid-template-rows: auto 1fr 1fr; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    button { padding: 8px 10px; border: 1px solid #ccc; background: #fff; border-radius: 8px; cursor: pointer; }
+    button:hover { background: #f3f3f3; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px; overflow: auto; }
+    pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .hint { color: #555; font-size: 13px; line-height: 1.35; }
+    .ok { color: #0a7a0a; }
+    .err { color: #b00020; }
+    code { background: #f5f5f5; padding: 0 4px; border-radius: 4px; }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div id="blocklyDiv"></div>
+
+    <div class="side">
+      <div class="row">
+        <button id="btnCompile">Compiler</button>
+        <button id="btnSave">Copier JSON</button>
+        <button id="btnLoad">Charger JSON</button>
+        <button id="btnClear">Vider</button>
+        <span id="status" class="hint"></span>
+      </div>
+
+      <div class="card">
+        <div><b>Réglages taille & couleurs</b></div>
+        <div class="hint">
+          <ul style="margin:6px 0 0 18px;">
+            <li>Taille réduite via <code>zoom.startScale</code> + <code>theme.fontStyle.size</code>.</li>
+            <li>Couleurs via <code>Blockly.Theme.defineTheme(...)</code> + <code>style</code> sur chaque bloc.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div><b>SQL Output</b></div>
+        <pre id="sqlOut"></pre>
+      </div>
+
+      <div class="card">
+        <div><b>AST / Params</b></div>
+        <pre id="astOut"></pre>
+      </div>
+    </div>
+  </div>
+
+  <xml id="toolbox" style="display:none">
+    <category name="Blocs" colour="#334155">
+      <block type="where_root"></block>
+      <block type="term_group"></block>
+      <block type="term_filter"></block>
+      <block type="op_and"></block>
+      <block type="op_or"></block>
+    </category>
+  </xml>
+
+  <script>
+    const TERM = "TERM";
+    const OP   = "OP";
+
+    /*****************************************************************
+     * A) THEME (couleurs + police plus petite)
+     *****************************************************************/
+    const CompactTheme = Blockly.Theme.defineTheme("compact_theme", {
+      base: Blockly.Themes.Zelos,
+      fontStyle: {
+        family: "Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif",
+        weight: "600",
+        size: 11
+      },
+      componentStyles: {
+        workspaceBackgroundColour: "#F8FAFC",
+        toolboxBackgroundColour: "#FFFFFF",
+        toolboxForegroundColour: "#0F172A",
+        flyoutBackgroundColour: "#EEF2FF",
+        flyoutForegroundColour: "#0F172A",
+        flyoutOpacity: 1,
+        scrollbarColour: "#CBD5E1",
+        scrollbarOpacity: 0.8,
+        insertionMarkerColour: "#111827",
+        insertionMarkerOpacity: 0.25
+      },
+      blockStyles: {
+        where_style: {
+          colourPrimary: "#334155",
+          colourSecondary: "#1F2937",
+          colourTertiary: "#0F172A"
+        },
+        filter_style: {
+          colourPrimary: "#2563EB",
+          colourSecondary: "#1D4ED8",
+          colourTertiary: "#1E40AF"
+        },
+        group_style: {
+          colourPrimary: "#7C3AED",
+          colourSecondary: "#6D28D9",
+          colourTertiary: "#5B21B6"
+        },
+        and_style: {
+          colourPrimary: "#059669",
+          colourSecondary: "#047857",
+          colourTertiary: "#065F46"
+        },
+        or_style: {
+          colourPrimary: "#D97706",
+          colourSecondary: "#B45309",
+          colourTertiary: "#92400E"
+        }
+      }
+    });
+
+    /*****************************************************************
+     * B) BLOCKS (styles au lieu de "colour" → plus propre)
+     *****************************************************************/
+    Blockly.defineBlocksWithJsonArray([
+      {
+        "type": "where_root",
+        "message0": "WHERE %1",
+        "args0": [{ "type": "input_statement", "name": "BODY", "check": TERM }],
+        "style": "where_style",
+        "tooltip": "Racine: construisez l'expression ici (sans parenthèses)."
+      },
+      {
+        "type": "term_filter",
+        "message0": "FILTER %1 %2 %3",
+        "args0": [
+          { "type": "field_dropdown", "name": "COL", "options": [
+            ["YEAR", "YEAR"],
+            ["REGION", "REGION"],
+            ["SCHOOL_TYPE", "SCHOOL_TYPE"],
+            ["STATUS", "STATUS"]
+          ]},
+          { "type": "field_dropdown", "name": "CMP", "options": [
+            ["=", "="], ["!=", "!="],
+            [">", ">"], [">=", ">="],
+            ["<", "<"], ["<=", "<="],
+            ["LIKE", "LIKE"], ["IN", "IN"],
+            ["IS NULL", "IS NULL"], ["IS NOT NULL", "IS NOT NULL"]
+          ]},
+          { "type": "field_input", "name": "VAL", "text": "2024" }
+        ],
+        "previousStatement": TERM,
+        "nextStatement": OP,
+        "style": "filter_style"
+      },
+      {
+        "type": "term_group",
+        "message0": "GROUP ( %1 )",
+        "args0": [{ "type": "input_statement", "name": "BODY", "check": TERM }],
+        "previousStatement": TERM,
+        "nextStatement": OP,
+        "style": "group_style"
+      },
+      {
+        "type": "op_and",
+        "message0": "AND",
+        "previousStatement": OP,
+        "nextStatement": TERM,
+        "style": "and_style"
+      },
+      {
+        "type": "op_or",
+        "message0": "OR",
+        "previousStatement": OP,
+        "nextStatement": TERM,
+        "style": "or_style"
+      }
+    ]);
+
+    /*****************************************************************
+     * C) WORKSPACE (réduction “visuelle” de la taille via zoom)
+     *****************************************************************/
+    const workspace = Blockly.inject("blocklyDiv", {
+      toolbox: document.getElementById("toolbox"),
+      trashcan: true,
+      scrollbars: true,
+      renderer: "zelos",
+      theme: CompactTheme,
+      zoom: {
+        controls: true,
+        wheel: true,
+        startScale: 0.78,  // <- DIMINUE la taille visible des blocs
+        maxScale: 1.6,
+        minScale: 0.35,
+        scaleSpeed: 1.15
+      }
+    });
+
+    // Seed WHERE root
+    (function seed() {
+      const w = workspace.newBlock("where_root");
+      w.initSvg(); w.render();
+      w.moveBy(40, 40);
+    })();
+
+    /*****************************************************************
+     * AST + SQL (identique au fichier précédent)
+     *****************************************************************/
+    function workspaceToAst() {
+      const where = workspace.getTopBlocks(true).find(b => b.type === "where_root");
+      if (!where) throw new Error("Bloc WHERE introuvable.");
+      const bodyFirst = where.getInputTargetBlock("BODY");
+      if (!bodyFirst) throw new Error("WHERE doit contenir au moins un TERME (FILTER ou GROUP).");
+      return exprFromFirstTerm(bodyFirst);
+    }
+
+    function exprFromFirstTerm(firstTermBlock) {
+      if (firstTermBlock.type !== "term_filter" && firstTermBlock.type !== "term_group") {
+        throw new Error("Une expression doit commencer par un TERME (FILTER ou GROUP).");
+      }
+      const first = termFromBlock(firstTermBlock);
+      const rest = [];
+
+      let opBlock = firstTermBlock.getNextBlock();
+      while (opBlock) {
+        if (opBlock.type !== "op_and" && opBlock.type !== "op_or") {
+          throw new Error("Après un TERME, seuls AND/OR sont autorisés.");
+        }
+        const op = (opBlock.type === "op_and") ? "AND" : "OR";
+
+        const nextTermBlock = opBlock.getNextBlock();
+        if (!nextTermBlock) throw new Error("AND/OR doit être suivi d'un TERME.");
+        if (nextTermBlock.type !== "term_filter" && nextTermBlock.type !== "term_group") {
+          throw new Error("Après AND/OR, seul un TERME est autorisé.");
+        }
+
+        rest.push({ op, next: termFromBlock(nextTermBlock) });
+        opBlock = nextTermBlock.getNextBlock();
+      }
+
+      return { kind: "chain", first, rest };
+    }
+
+    function termFromBlock(block) {
+      if (block.type === "term_filter") {
+        return {
+          kind: "filter",
+          colId: block.getFieldValue("COL"),
+          cmp: block.getFieldValue("CMP"),
+          rawVal: block.getFieldValue("VAL") ?? ""
+        };
+      }
+      if (block.type === "term_group") {
+        const bodyFirst = block.getInputTargetBlock("BODY");
+        if (!bodyFirst) throw new Error("GROUP nécessite un BODY commençant par un TERME.");
+        return { kind: "group", expr: exprFromFirstTerm(bodyFirst) };
+      }
+      throw new Error("Bloc TERME non supporté.");
+    }
+
+    const COL_MAP = {
+      YEAR: "[TYPE_ANNEE].[LIBELLE_TYPE_ANNEE]",
+      REGION: "[REGION].[LIBELLE_REGION]",
+      SCHOOL_TYPE: "[ETAB].[TYPE_ETAB]",
+      STATUS: "[ETAB].[STATUT]"
+    };
+
+    function compileExpr(expr) {
+      let left = compileTerm(expr.first);
+      let sql = left.sql;
+      let params = [...left.params];
+      for (const item of expr.rest) {
+        const right = compileTerm(item.next);
+        sql = `(${sql} ${item.op} ${right.sql})`;
+        params.push(...right.params);
+      }
+      return { sql, params };
+    }
+
+    function compileTerm(term) {
+      if (term.kind === "filter") return compileFilter(term);
+      if (term.kind === "group") {
+        const inner = compileExpr(term.expr);
+        return { sql: `(${inner.sql})`, params: inner.params };
+      }
+      throw new Error("Terme inconnu.");
+    }
+
+    function compileFilter({ colId, cmp, rawVal }) {
+      const colSql = COL_MAP[colId];
+      if (!colSql) throw new Error(`Colonne inconnue: ${colId}`);
+
+      const allowed = new Set(["=","!=","<",">","<=",">=","LIKE","IN","IS NULL","IS NOT NULL"]);
+      if (!allowed.has(cmp)) throw new Error(`Comparateur non supporté: ${cmp}`);
+
+      if (cmp === "IS NULL" || cmp === "IS NOT NULL") {
+        return { sql: `${colSql} ${cmp}`, params: [] };
+      }
+      if (cmp === "IN") {
+        const items = String(rawVal).split(",").map(s => s.trim()).filter(Boolean);
+        if (!items.length) throw new Error("IN requiert des valeurs séparées par des virgules.");
+        const placeholders = items.map(() => "?").join(", ");
+        return { sql: `${colSql} IN (${placeholders})`, params: items };
+      }
+      return { sql: `${colSql} ${cmp} ?`, params: [rawVal] };
+    }
+
+    function saveWorkspaceJson() {
+      const state = Blockly.serialization.workspaces.save(workspace);
+      return JSON.stringify(state, null, 2);
+    }
+
+    function loadWorkspaceJson(jsonText) {
+      const state = JSON.parse(jsonText);
+      workspace.clear();
+      Blockly.serialization.workspaces.load(state, workspace);
+    }
+
+    const sqlOut = document.getElementById("sqlOut");
+    const astOut = document.getElementById("astOut");
+    const status = document.getElementById("status");
+
+    function setStatus(msg, cls) {
+      status.className = "hint " + (cls || "");
+      status.textContent = msg;
+    }
+
+    document.getElementById("btnCompile").onclick = () => {
+      try {
+        const ast = workspaceToAst();
+        const out = compileExpr(ast);
+        sqlOut.textContent = "WHERE " + out.sql;
+        astOut.textContent = JSON.stringify({ ast, params: out.params }, null, 2);
+        setStatus("Compilation OK.", "ok");
+      } catch (e) {
+        sqlOut.textContent = "";
+        astOut.textContent = "";
+        setStatus(e.message || String(e), "err");
+      }
+    };
+
+    document.getElementById("btnSave").onclick = async () => {
+      try {
+        const json = saveWorkspaceJson();
+        await navigator.clipboard.writeText(json);
+        setStatus("JSON copié.", "ok");
+      } catch {
+        setStatus("Copie impossible; JSON dans la console.", "err");
+        console.log(saveWorkspaceJson());
+      }
+    };
+
+    document.getElementById("btnLoad").onclick = () => {
+      const json = prompt("Collez le JSON du workspace:");
+      if (!json) return;
+      try {
+        loadWorkspaceJson(json);
+        setStatus("Workspace chargé.", "ok");
+      } catch {
+        setStatus("JSON invalide.", "err");
+      }
+    };
+
+    document.getElementById("btnClear").onclick = () => {
+      workspace.clear();
+      sqlOut.textContent = "";
+      astOut.textContent = "";
+      setStatus("Workspace vidé.", "");
+      const w = workspace.newBlock("where_root");
+      w.initSvg(); w.render();
+      w.moveBy(40, 40);
+    };
+
+    setStatus("Vous pouvez ajuster: zoom.startScale (taille) + theme.blockStyles (couleurs).", "");
+  </script>
+</body>
+</html>

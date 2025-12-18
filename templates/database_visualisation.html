@@ -1,0 +1,2896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Graph with Search, Back, and Full Graph</title>
+    <!-- <script src="https://d3js.org/d3.v7.min.js"></script> -->
+      <script src="{{ url_for('static', filename='js/d3.v7.min.js') }}" charset="UTF-8"></script>
+      <script>
+        (function ensureD3Loaded(){
+            if (!(window.d3 && typeof d3.select === 'function')) {
+                var s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js';
+                document.head.appendChild(s);
+            } else {
+                console.log("D3 is already loaded");
+            }
+        })();
+      </script>
+    <style>
+        /* Theme variables */
+        :root {
+            --bg: #f5f5f5;
+            --text: #333333;
+            --surface: #ffffff;
+            --border: #e5e7eb;
+            --primary: #5865f2;
+            --primary-2: #8a5cf6;
+            --primary-hover: #4752c4;
+            --muted: #9ca3af;
+            --link-stroke: #cccccc;
+            --tooltip-bg: rgba(50, 50, 50, 0.9);
+            --tooltip-text: #ffffff;
+            --node-fill: #8ecae6;
+            --node-selected: #FF4136;
+            --path-start: #22c55e; /* green */
+            --path-end: #f59e0b;   /* amber */
+        }
+
+        body.dark-theme {
+            --bg: #0f172a;
+            --text: #e5e7eb;
+            --surface: #0b1220;
+            --border: #1f2937;
+            --primary: #60a5fa;
+            --primary-hover: #3b82f6;
+            --muted: #6b7280;
+            --link-stroke: #374151;
+            --tooltip-bg: rgba(31, 41, 55, 0.95);
+            --tooltip-text: #e5e7eb;
+            --node-fill: #1e293b;
+            --node-selected: #f87171;
+        }
+        /* General body styling */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(1200px 800px at 10% 0%, #eef2ff 0%, var(--bg) 60%),
+                        radial-gradient(1200px 800px at 90% 100%, #f0fdf4 0%, transparent 60%);
+            color: var(--text);
+        }
+
+        /* Container for the page */
+        .container {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: var(--surface);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+            border-radius: 10px;
+        }
+
+        /* Header styling */
+        h2 {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--text);
+            font-size: 1.6rem;
+            margin-bottom: 12px;
+        }
+        .subtitle {
+            font-size: 0.9rem;
+            color: var(--muted);
+            margin: 0 0 16px;
+        }
+
+        /* Styling the input form for search */
+        .input-form {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+            padding: 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            width: 320px;
+            max-height: calc(100% - 24px);
+            overflow: auto;
+            transition: transform 0.2s ease-in-out;
+        }
+        .input-form.collapsed { transform: translateX(calc(-100% + 40px)); }
+        .input-form .group-title { font-weight: 600; color: var(--muted); font-size: 0.9rem; }
+        .input-form .divider { height: 1px; background: var(--border); margin: 4px 0; }
+        .input-form .row { display: flex; gap: 8px; }
+        .input-form .row > * { flex: 1; }
+        .input-form .autocomplete-suggestions { width: 100%; }
+
+        .sidebar-toggle {
+            position: absolute;
+            top: 8px;
+            right: -12px;
+            z-index: 21;
+            width: 28px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-left: none;
+            border-radius: 0 8px 8px 0;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            cursor: pointer;
+        }
+        .badge {
+            padding: 6px 10px;
+            border-radius: 9999px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            font-size: 0.85rem;
+        }
+        .legend { color: var(--muted); font-size: 0.85rem; }
+        #legend { position: absolute; left: 12px; bottom: 56px; z-index: 11; }
+
+        .input-form input {
+            padding: 10px;
+            font-size: 1rem;
+            margin-right: 10px;
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            outline: none;
+            transition: border 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+            background: var(--surface);
+            color: var(--text);
+        }
+
+        .input-form input:focus {
+            border: 2px solid var(--primary);
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.2);
+        }
+
+        .input-form button {
+            padding: 10px 16px;
+            font-size: 0.95rem;
+            border: 0;
+            background: linear-gradient(135deg, var(--primary), var(--primary-2));
+            color: white;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 6px 16px rgba(88, 101, 242, 0.35);
+            transition: transform 0.05s ease-in-out, box-shadow 0.2s ease-in-out, filter 0.2s ease-in-out;
+            margin-right: 10px;
+        }
+
+        .input-form button:hover {
+            filter: brightness(1.05);
+            box-shadow: 0 10px 24px rgba(88, 101, 242, 0.45);
+        }
+
+        .input-form button:active {
+            transform: translateY(1px);
+        }
+
+        /* Graph container */
+        #graph {
+            width: 100%;
+            height: 600px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background-color: var(--surface);
+            background-image:
+                linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px);
+            background-size: 24px 24px;
+            overflow: visible;  /* Ensure no clipping happens */
+            position: relative;
+        }
+
+        /* Tooltip styling */
+        .tooltip {
+            position: absolute;
+            text-align: center;
+            width: auto;
+            height: auto;
+            padding: 8px;
+            font: 14px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #333;
+            color: white;
+            border-radius: 6px;
+            pointer-events: none;
+            opacity: 0;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Autocomplete suggestions */
+        .autocomplete { position: relative; display: inline-block; }
+        .autocomplete-suggestions {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            z-index: 999;
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
+            max-height: 240px;
+            overflow-y: auto;
+            width: 300px;
+        }
+
+        .autocomplete-suggestion {
+            padding: 10px;
+            cursor: pointer;
+            font-size: 1rem;
+        }
+
+        .autocomplete-suggestion:hover {
+            background-color: #f0f0f0;
+        }
+
+        /* Node and link styling */
+        .node circle {
+            cursor: pointer;
+            stroke-width: 1.5px;
+            transition: transform 0.15s ease, filter 0.2s ease, stroke 0.2s ease;
+            filter: drop-shadow(0 1px 2px rgba(0,0,0,0.15));
+            stroke: rgba(0,0,0,0.15);
+        }
+
+        .node circle:hover {
+            stroke: var(--primary);
+            stroke-width: 3px;
+            transform: translateY(-1px) scale(1.02);
+        }
+
+        .link {
+            fill: none;
+            stroke: var(--link-stroke);
+            stroke-width: 2px;
+        }
+
+        .node circle { fill: var(--node-fill); }
+        .selected { fill: var(--node-selected); filter: url(#glow); }
+
+        /* Node marking colors */
+        .marked-red { fill: #ef4444 !important; }
+        .marked-blue { fill: #3b82f6 !important; }
+        .marked-green { fill: #22c55e !important; }
+        .marked-yellow { fill: #eab308 !important; }
+        .marked-purple { fill: #a855f7 !important; }
+        .marked-pink { fill: #ec4899 !important; }
+        .marked-orange { fill: #f97316 !important; }
+        .marked-teal { fill: #14b8a6 !important; }
+        
+        /* Marking mode indicator */
+        .marking-active {
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="%23ef4444" stroke="white" stroke-width="2"/></svg>'), auto !important;
+        }
+        /* Ensure node cursor does not override marking cursor */
+        .marking-active .node circle { cursor: inherit !important; }
+        
+        .color-picker {
+            display: flex;
+            gap: 4px;
+            margin: 4px 0;
+        }
+        
+        .color-option {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.2s ease;
+        }
+        
+        .color-option:hover {
+            transform: scale(1.1);
+            border-color: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+        
+        .color-option.active {
+            border-color: white;
+            box-shadow: 0 0 0 2px var(--primary);
+        }
+
+        /* Path highlighting */
+        .path-node circle {
+            stroke: var(--primary);
+            stroke-width: 3px;
+            filter: drop-shadow(0 0 6px rgba(88,101,242,0.6));
+        }
+        .path-link {
+            stroke: var(--primary);
+            stroke-width: 3px;
+            filter: drop-shadow(0 0 6px rgba(88,101,242,0.6));
+        }
+        .path-start circle { fill: var(--path-start) !important; }
+        .path-end circle { fill: var(--path-end) !important; }
+
+        /* Multi-select mode indicators */
+        .multi-select-active {
+            cursor: crosshair !important;
+        }
+        
+        .multi-select-node circle {
+            stroke: #f59e0b;
+            stroke-width: 2px;
+            stroke-dasharray: 4, 2;
+            animation: dashRotate 2s linear infinite;
+        }
+        
+        @keyframes dashRotate {
+            to { stroke-dashoffset: -12; }
+        }
+        
+        .multi-select-indicator {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            border-radius: 50%;
+            color: white;
+            font-size: 11px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+            z-index: 5;
+        }
+
+        .tooltip {
+            position: absolute;
+            text-align: left;
+            padding: 15px;
+            font: 14px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--tooltip-bg);
+            color: var(--tooltip-text);
+            border-radius: 12px;
+            pointer-events: auto;
+            opacity: 0;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(10px);
+            transition: opacity 0.2s ease-in-out;
+            max-height: 250px;
+            overflow-y: auto;
+        }
+
+        /* Loading overlay */
+        #loading-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.35);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            border-radius: 10px;
+        }
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 4px solid rgba(255,255,255,0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Query loader */
+        #query-loading {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.4);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            border-radius: 10px;
+            gap: 12px;
+            color: #fff;
+            font-weight: 600;
+        }
+        #query-loading .label { text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+
+        /* Modal polish */
+        .sql-block {
+            white-space: pre-wrap;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            background: linear-gradient(135deg, #0b1220, #0f1629);
+            color: #e5e7eb;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(88, 101, 242, 0.2);
+            box-shadow: 
+                inset 0 1px 0 rgba(255,255,255,0.06),
+                0 4px 20px rgba(0,0,0,0.3);
+            position: relative;
+            overflow: auto;
+            max-height: 400px;
+        }
+        
+        .sql-block::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, var(--primary), var(--primary-2));
+            border-radius: 12px 12px 0 0;
+        }
+
+        /* SQL Editor Styles */
+        .sql-editor {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            background: linear-gradient(135deg, #0b1220, #0f1629);
+            color: #e5e7eb;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(88, 101, 242, 0.2);
+            box-shadow: 
+                inset 0 1px 0 rgba(255,255,255,0.06),
+                0 4px 20px rgba(0,0,0,0.3);
+            position: relative;
+            overflow: auto;
+            max-height: 400px;
+            min-height: 200px;
+            resize: vertical;
+            outline: none;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .sql-editor:focus {
+            border-color: rgba(88, 101, 242, 0.4);
+            box-shadow: 
+                inset 0 1px 0 rgba(255,255,255,0.06),
+                0 4px 20px rgba(0,0,0,0.3),
+                0 0 0 3px rgba(88, 101, 242, 0.1);
+        }
+
+        .edit-mode-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(88, 101, 242, 0.1);
+        }
+
+        .edit-mode-actions button {
+            padding: 6px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s ease;
+        }
+
+        .edit-mode-actions button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .edit-mode-actions .save-btn {
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            border-color: #22c55e;
+            color: white;
+        }
+
+        .edit-mode-actions .save-btn:hover {
+            background: linear-gradient(135deg, #16a34a, #15803d);
+        }
+        .badge-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            font-size: 11px;
+            border-radius: 9999px;
+            background: rgba(255,255,255,0.08);
+            color: #e5e7eb;
+            border: 1px solid rgba(255,255,255,0.12);
+        }
+
+        /* Copy success toast */
+        .copy-toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 60;
+            background: var(--primary);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 10px;
+            box-shadow: 0 8px 20px rgba(88,101,242,0.4);
+            transform: translateX(100%);
+            transition: transform 0.2s ease-in-out;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .copy-toast.show { transform: translateX(0); }
+
+        /* Minimap */
+        #minimap {
+            position: absolute;
+            bottom: 60px;
+            right: 12px;
+            width: 150px;
+            height: 100px;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            z-index: 12;
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+            cursor: move;
+            transition: box-shadow 0.2s ease;
+        }
+        
+        #minimap:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        
+        #minimap.dragging {
+            box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+            transform: scale(1.05);
+        }
+        
+        #minimap svg {
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .minimap-viewport {
+            fill: rgba(88, 101, 242, 0.15);
+            stroke: var(--primary);
+            stroke-width: 2;
+            cursor: pointer;
+            pointer-events: all;
+        }
+        
+        .minimap-viewport:hover {
+            fill: rgba(88, 101, 242, 0.25);
+        }
+        
+        .minimap-node {
+            cursor: pointer;
+            pointer-events: all;
+        }
+        
+        .minimap-node:hover {
+            stroke: var(--primary);
+            stroke-width: 1;
+        }
+
+        /* Keyboard shortcuts panel */
+        #shortcuts-panel {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            z-index: 100;
+            display: none;
+            max-width: 400px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            backdrop-filter: blur(20px);
+        }
+
+        .shortcut-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .shortcut-key {
+            background: rgba(255,255,255,0.1);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+
+        /* Export menu */
+        #export-menu {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+            z-index: 20;
+            display: none;
+            min-width: 150px;
+        }
+
+        .export-item {
+            padding: 10px 15px;
+            cursor: pointer;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .export-item:hover {
+            background: rgba(88,101,242,0.1);
+        }
+
+        .export-item:last-child {
+            border-bottom: none;
+        }
+
+        /* Performance indicator */
+        #perf-indicator {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-family: monospace;
+            z-index: 15;
+            display: none;
+        }
+
+        /* Quick actions floating button */
+        #quick-actions {
+            position: absolute;
+            bottom: 12px;
+            left: 180px;
+            z-index: 13;
+        }
+
+        .quick-action-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            transition: all 0.2s ease;
+        }
+
+        .quick-action-btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        }
+
+        /* Remove edge mode */
+        .remove-edge-active .link { cursor: crosshair; }
+        .remove-edge-active .link:hover { stroke: #ef4444; stroke-width: 3px; }
+
+        /* Enhanced Modal Styles */
+        #modal-backdrop {
+            backdrop-filter: blur(8px);
+            animation: fadeIn 0.2s ease-out;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        @keyframes modalSlideIn {
+            from { 
+                opacity: 0; 
+                transform: translateY(-20px) scale(0.95); 
+            }
+            to { 
+                opacity: 1; 
+                transform: translateY(0) scale(1); 
+            }
+        }
+        
+        .modal-content {
+            animation: modalSlideIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+            backdrop-filter: blur(20px);
+            background: rgba(255, 255, 255, 0.95) !important;
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+        }
+        
+        body.dark-theme .modal-content {
+            background: rgba(15, 23, 42, 0.95) !important;
+            border: 1px solid rgba(31, 41, 55, 0.6) !important;
+        }
+        
+        .modal-header {
+            background: linear-gradient(135deg, 
+                rgba(88, 101, 242, 0.08), 
+                rgba(138, 92, 246, 0.08));
+            border-bottom: 1px solid rgba(88, 101, 242, 0.15) !important;
+        }
+        
+        .modal-header .modal-title {
+            background: linear-gradient(135deg, var(--primary), var(--primary-2));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-weight: 800;
+            font-size: 18px;
+        }
+        
+        #modal-close {
+            transition: all 0.2s ease;
+            background: rgba(255, 255, 255, 0.1) !important;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+        }
+        
+        #modal-close:hover {
+            background: rgba(239, 68, 68, 0.1) !important;
+            border-color: rgba(239, 68, 68, 0.3) !important;
+            color: #ef4444 !important;
+            transform: scale(1.05);
+        }
+        
+        .modal-actions {
+            background: linear-gradient(135deg, 
+                rgba(88, 101, 242, 0.03), 
+                rgba(138, 92, 246, 0.03));
+            border-top: 1px solid rgba(88, 101, 242, 0.1) !important;
+        }
+        
+        .modal-actions button {
+            transition: all 0.2s ease;
+            font-weight: 600;
+        }
+        
+        #copy-sql {
+            background: linear-gradient(135deg, var(--primary), var(--primary-2)) !important;
+            box-shadow: 0 8px 25px rgba(88, 101, 242, 0.4) !important;
+            transform: translateY(0);
+            transition: all 0.2s ease;
+        }
+        
+        #copy-sql:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 35px rgba(88, 101, 242, 0.5) !important;
+        }
+        
+        #close-modal {
+            background: rgba(255, 255, 255, 0.1) !important;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+        }
+        
+        #close-modal:hover {
+            background: rgba(255, 255, 255, 0.15) !important;
+            border-color: rgba(255, 255, 255, 0.3) !important;
+            transform: translateY(-1px);
+        }
+
+        /* Map-like controls */
+        #map-controls {
+            position: absolute;
+            right: 12px;
+            bottom: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 11;
+        }
+        .control-group {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+            overflow: hidden;
+        }
+        .control-group button {
+            display: block;
+            background: transparent;
+            color: var(--text);
+            border: none;
+            width: 38px;
+            height: 38px;
+            cursor: pointer;
+        }
+        .control-group button + button { border-top: 1px solid var(--border); }
+        .control-group button:hover { background: rgba(0,0,0,0.05); }
+
+        /* Scale bar */
+        #scale-bar {
+            position: absolute;
+            left: 12px;
+            bottom: 12px;
+            z-index: 11;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--text);
+            font-size: 12px;
+        }
+        #scale-bar .bar {
+            height: 6px;
+            background: var(--text);
+            border-radius: 3px;
+            width: 100px; /* initial, updated via JS */
+        }
+
+        .tooltip hr {
+            border: 0;
+            height: 1px;
+            background: #ccc; /* Slightly lighter line */
+            margin: 10px 0;
+        }
+
+        #close-tooltip {
+            align-self: flex-end;
+            background-color: #ff5b5b; /* Softer red */
+            color: white;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            padding: 5px;
+            font-size: 12px;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background-color 0.2s ease;
+        }
+
+        #close-tooltip:hover {
+            background-color: #ff3030;  /* Darker red on hover */
+        }
+
+        .tooltip label {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+            padding: 0;
+        }
+
+        .tooltip input[type="checkbox"] {
+            margin-right: 8px;
+        }
+
+        .tooltip .tooltip-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .tooltip .tooltip-records {
+            color: yellow;
+            font-size: 13px;
+            margin-bottom: 5px;
+        }
+
+        .tooltip-icon {
+            margin-right: 8px;
+            width: 16px;
+            height: 16px;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .input-form {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .input-form input, .input-form button {
+                margin: 10px 0;
+                width: 100%;
+                max-width: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Interactive Graph with Search, Back, and Full Graph</h2>
+        <div id="graph">
+            <div class="input-form">
+                <button class="sidebar-toggle" id="sidebarToggle" title="Toggle sidebar">⟨⟩</button>
+                <span class="group-title">Search</span>
+                <div class="autocomplete">
+                    <input type="text" id="searchNode" placeholder="Search node (Enter to search)" autocomplete="off">
+                    <div id="autocomplete-list" class="autocomplete-suggestions"></div>
+                </div>
+                <div class="row">
+                    <input type="number" id="depthInput" value="1" min="1" placeholder="Depth">
+                    <button id="searchButton">Search</button>
+                </div>
+                <div class="divider"></div>
+                <span class="group-title">Graph</span>
+                <div class="row">
+                    <button id="backButton" disabled>Go Back</button>
+                    <button id="fullGraphButton">Full Graph</button>
+                </div>
+                <div class="row">
+                    <button id="center-selected">Center Selected</button>
+                    <button id="clearSelection">Clear</button>
+                </div>
+                <div class="row">
+                    <button id="removeEdgeToggle" title="Remove edges by clicking">🗑️ Remove Edge</button>
+                    <button id="undoRemoveEdge" title="Undo last removed edge" disabled>Undo</button>
+                </div>
+                <div class="divider"></div>
+                <span class="group-title">Path Finding</span>
+                <div class="row">
+                    <button id="startMultiSelect" title="Select multiple nodes">Multi-Select</button>
+                    <span class="badge" id="pathNodesBadge" style="align-self:center; font-size:11px;">0 nodes</span>
+                </div>
+                <div class="row">
+                    <button id="findShortestPath" title="Compute shortest path" disabled>Find Path</button>
+                    <button id="clearPath" title="Clear path highlight">Clear All</button>
+                </div>
+                <div class="divider" style="margin:8px 0;"></div>
+                <span style="font-size:12px; color:var(--muted); margin-bottom:6px;">Quick Path:</span>
+                <div class="row">
+                    <input type="text" id="customPathInput" placeholder="NodeA,NodeB,NodeC" style="font-size:12px;" />
+                    <button id="applyCustomPath" style="font-size:12px; padding:8px 10px;">Apply</button>
+                </div>
+                <div class="divider"></div>
+                <span class="group-title">Node Marking</span>
+                <div class="row">
+                    <button id="startMarking" title="Mark nodes with colors">🎨 Mark Nodes</button>
+                    <button id="clearMarks" title="Clear all marks">Clear Marks</button>
+                </div>
+                <div class="color-picker">
+                    <div class="color-option active" data-color="red" style="background: #ef4444;" title="Red"></div>
+                    <div class="color-option" data-color="blue" style="background: #3b82f6;" title="Blue"></div>
+                    <div class="color-option" data-color="green" style="background: #22c55e;" title="Green"></div>
+                    <div class="color-option" data-color="yellow" style="background: #eab308;" title="Yellow"></div>
+                    <div class="color-option" data-color="purple" style="background: #a855f7;" title="Purple"></div>
+                    <div class="color-option" data-color="pink" style="background: #ec4899;" title="Pink"></div>
+                    <div class="color-option" data-color="orange" style="background: #f97316;" title="Orange"></div>
+                    <div class="color-option" data-color="teal" style="background: #14b8a6;" title="Teal"></div>
+                </div>
+                <div class="divider"></div>
+                <span class="group-title">Actions</span>
+                <div class="row">
+                    <button id="build-query">Build Query</button>
+                    <button id="clearColumns">Clear Columns</button>
+                </div>
+                <div class="row">
+                    <button id="themeToggle" title="Toggle dark mode">Theme</button>
+                    <span class="badge" id="selectedBadge" style="align-self:center;">0 selected</span>
+                </div>
+                <div class="row">
+                    <div style="position: relative;">
+                        <button id="exportBtn">📤 Export</button>
+                        <div id="export-menu">
+                            <div class="export-item" onclick="exportGraph('png')">🖼️ Export as PNG</div>
+                            <div class="export-item" onclick="exportGraph('svg')">📄 Export as SVG</div>
+                            <div class="export-item" onclick="exportGraph('json')">📋 Export Data</div>
+                        </div>
+                    </div>
+                    <button id="shortcutsBtn" title="Show keyboard shortcuts">⌨️ Shortcuts</button>
+                </div>
+            </div>
+            <div id="loading-overlay"><div class="spinner"></div></div>
+            <div id="map-controls">
+                <div class="control-group">
+                    <button id="zoom-in" title="Zoom in">+</button>
+                    <button id="zoom-out" title="Zoom out">−</button>
+                </div>
+                <div class="control-group">
+                    <button id="zoom-reset" title="Reset view">⤾</button>
+                    <button id="center-selected" title="Center selected">◎</button>
+                </div>
+            </div>
+            <div id="scale-bar"><div class="bar"></div><span class="label">100%</span></div>
+            <p id="legend" class="legend">Tips: Scroll to zoom, drag nodes to reposition, press R to reset zoom.</p>
+            <div id="query-loading"><div class="spinner"></div><div class="label">Building query…</div></div>
+            <div id="minimap"></div>
+            <div id="perf-indicator">FPS: 60</div>
+            <div id="quick-actions">
+                <button class="quick-action-btn" id="fitToScreen" title="Fit to screen">🔍</button>
+                <button class="quick-action-btn" id="toggleMinimap" title="Toggle minimap">🗺️</button>
+                <button class="quick-action-btn" id="togglePerf" title="Toggle performance">📊</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tooltip div -->
+    <div class="tooltip" id="tooltip"></div>
+
+    <!-- Copy success toast -->
+    <div class="copy-toast" id="copy-toast">SQL copied to clipboard!</div>
+
+    <!-- Keyboard shortcuts panel -->
+    <div id="shortcuts-panel">
+        <h3 style="margin-top: 0; color: var(--primary);">Keyboard Shortcuts</h3>
+        <div class="shortcut-item">
+            <span>Zoom In</span>
+            <span class="shortcut-key">+</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Zoom Out</span>
+            <span class="shortcut-key">-</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Reset Zoom</span>
+            <span class="shortcut-key">R</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Fit to Screen</span>
+            <span class="shortcut-key">F</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Toggle Sidebar</span>
+            <span class="shortcut-key">S</span>
+        </div>
+        <div class="shortcut-item">
+            <span>Show Shortcuts</span>
+            <span class="shortcut-key">?</span>
+        </div>
+        <div style="margin-top: 15px; text-align: center;">
+            <button onclick="document.getElementById('shortcuts-panel').style.display='none'" 
+                    style="padding: 8px 16px; background: var(--primary); color: white; border: none; border-radius: 6px; cursor: pointer;">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Enhanced Modal -->
+    <div id="modal-backdrop" style="display:none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50; align-items: center; justify-content: center;">
+        <div class="modal-content" style="color: var(--text); width: min(1000px, 94vw); max-height: 88vh; border-radius: 16px; box-shadow: 0 32px 80px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden;">
+            <div class="modal-header" style="display:flex; align-items:center; justify-content: space-between; padding: 16px 20px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="width:6px; height:6px; background: linear-gradient(135deg, var(--primary), var(--primary-2)); border-radius:50%;"></div>
+                    <span class="modal-title">Query Result</span>
+                    <span id="sql-meta" class="badge-pill" style="background: rgba(88,101,242,0.1); color: var(--primary); border: 1px solid rgba(88,101,242,0.2);">SQL</span>
+                </div>
+                <button id="modal-close" style="color: var(--text); border-radius: 12px; width: 36px; height: 36px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px;">×</button>
+            </div>
+            <div id="modal-body" style="padding: 0 20px 16px; overflow: auto; flex: 1;">
+            </div>
+            <div class="modal-actions" style="display:flex; gap:10px; padding: 16px 20px; justify-content: space-between; align-items: center;">
+                <div style="color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px;">
+                    <div style="width:4px; height:4px; background: var(--muted); border-radius:50%;"></div>
+                    Tip: Copy SQL and run in your editor
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button id="edit-sql" style="padding:10px 16px; border:1px solid rgba(88,101,242,0.3); background: rgba(88,101,242,0.1); color: var(--primary); border-radius:12px; cursor:pointer; display: flex; align-items: center; gap: 6px; font-weight: 600;">
+                        <span>✏️</span> Edit SQL
+                    </button>
+                    <button id="copy-sql" style="padding:10px 16px; border:0; color:#fff; border-radius:12px; cursor:pointer; display: flex; align-items: center; gap: 6px; font-weight: 600;">
+                        <span>📋</span> Copy SQL
+                    </button>
+                    <button id="close-modal" style="padding:10px 16px; color: var(--text); border-radius:12px; cursor:pointer; font-weight: 600;">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ═══════════════════════════════════════════════════════════════
+        // GLOBAL VARIABLES
+        // ═══════════════════════════════════════════════════════════════
+        
+        // D3 visualization components
+        let svg, viewport, simulation, link, node;
+        let graphData;                      // Original full graph data from server
+        let currentGraphView = null;        // The graph currently displayed (nodes/links references)
+        let previousGraph = null;           // Store previous graph state for 'Go Back' functionality
+        let zoomHandler;                    // D3 zoom behavior instance
+        let removeEdgeMode = false;         // Toggle for remove edge mode
+        const removedEdgesStack = [];       // Stack to store removed edges for undo
+        
+        // Multi-selection and path finding state
+        let multiSelectMode = false;        // Toggle for multi-node selection mode
+        let selectedNodesForPath = [];      // Array of node IDs selected for path finding
+        
+        // Object to store selected table attributes/columns for query building
+        // Format: { tableName: [column1, column2, ...] }
+        const selectedAttributes = {};
+        
+        // Node marking/coloring system
+        let markingMode = false;            // Toggle for node marking mode
+        let currentMarkColor = 'red';       // Current marking color
+        const nodeMarks = {};               // Store node color marks: { nodeId: color }
+
+        // ═══════════════════════════════════════════════════════════════
+        // GRAPH RENDERING AND INITIALIZATION
+        // ═══════════════════════════════════════════════════════════════
+        
+        /**
+         * Main function to set up and render the D3 force-directed graph
+         * Handles both initial setup and window resize events
+         */
+        function renderGraph() {
+            const container = document.getElementById("graph");
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            if (!svg) {
+                document.getElementById('loading-overlay').style.display = 'flex';
+                svg = d3.select("#graph")
+                        .append("svg")
+                        .attr("viewBox", `0 0 ${width} ${height}`)
+                        .attr("preserveAspectRatio", "xMidYMid meet");
+                // Inner group for zoom/pan transform
+                viewport = svg.append("g").attr("class", "viewport");
+                // Add defs for glow effect
+                const defs = svg.append('defs');
+                const glow = defs.append('filter')
+                    .attr('id', 'glow');
+                glow.append('feGaussianBlur')
+                    .attr('stdDeviation', '3.5')
+                    .attr('result', 'coloredBlur');
+                const feMerge = glow.append('feMerge');
+                feMerge.append('feMergeNode').attr('in', 'coloredBlur');
+                feMerge.append('feMergeNode').attr('in', 'SourceGraphic');
+
+                const zoom = d3.zoom()
+                    .scaleExtent([0.3, 6])
+                    .on("zoom", (event) => {
+                        viewport.attr("transform", event.transform);
+                        updateScaleBar(event.transform.k);
+                        // Update minimap viewport in real-time
+                        if (minimapSvg) {
+                            updateMinimapViewport();
+                        }
+                    });
+
+                svg.call(zoom);  // Enable zoom and pan
+                zoomHandler = zoom;
+
+                fetch('/data')
+                    .then(response => response.json())
+                    .then(graph => {
+                        graphData = graph; // Save original graph data
+
+                        simulation = d3.forceSimulation(graph.nodes)
+                                       .force("link", d3.forceLink(graph.links).id(d => d.id).distance(150))
+                                       .force("charge", d3.forceManyBody().strength(-500))
+                                       .force("center", d3.forceCenter(width / 2, height / 2));
+
+                        drawGraph(graph);  // Initial drawing
+                        document.getElementById('loading-overlay').style.display = 'none';
+                        setupAutocomplete(graph.nodes); // Setup autocomplete with node names
+                        
+                        // Initialize UI enhancements
+                        setTimeout(() => {
+                            initMinimap();
+                            fitGraphToScreen();
+                        }, 500);
+                    });
+            } else {
+                svg.attr("viewBox", `0 0 ${width} ${height}`);
+                if (simulation) {
+                    simulation.force("center", d3.forceCenter(width / 2, height / 2)).restart();
+                }
+                // Ensure loader is hidden on simple resize
+                document.getElementById('loading-overlay').style.display = 'none';
+            }
+        }
+
+        // Autocomplete setup
+        function setupAutocomplete(nodes) {
+            const searchInput = document.getElementById('searchNode');
+            const autocompleteList = document.getElementById('autocomplete-list');
+
+            searchInput.addEventListener('input', function() {
+                const query = searchInput.value.toLowerCase();
+                autocompleteList.innerHTML = ''; // Clear previous suggestions
+
+                if (!query) {
+                    return; // No input, don't show suggestions
+                }
+
+                // Filter nodes based on input
+                const suggestions = nodes
+                    .filter(n => (n && n.id && typeof n.id === 'string'))
+                    .filter(n => n.id.toLowerCase().includes(query))
+                    .slice(0, 20);
+
+                // Show suggestions
+                suggestions.forEach(suggestion => {
+                    const suggestionItem = document.createElement('div');
+                    suggestionItem.classList.add('autocomplete-suggestion');
+                    suggestionItem.textContent = suggestion.id;
+
+                    // Click event to select the suggestion
+                    suggestionItem.addEventListener('click', function() {
+                        searchInput.value = suggestion.id;
+                        autocompleteList.innerHTML = ''; // Clear suggestions
+                        searchNode(suggestion.id); // Trigger search on selection
+                    });
+
+                    autocompleteList.appendChild(suggestionItem);
+                });
+            });
+
+            // Handle pressing "Enter" for search
+            searchInput.addEventListener('keypress', function(event) {
+                if (event.key === 'Enter') {
+                    const searchNodeValue = searchInput.value.trim();
+                    searchNode(searchNodeValue); // Trigger search on Enter
+                }
+            });
+
+            // Close the suggestions if user clicks outside
+            document.addEventListener('click', function(e) {
+                if (!autocompleteList.contains(e.target) && e.target !== searchInput) {
+                    autocompleteList.innerHTML = '';
+                }
+            });
+        }
+        
+        // ═══════════════════════════════════════════════════════════════
+        // AUTOCOMPLETE FUNCTIONALITY
+        // ═══════════════════════════════════════════════════════════════
+        
+        // ═══════════════════════════════════════════════════════════════
+        // GRAPH DRAWING AND VISUALIZATION
+        // ═══════════════════════════════════════════════════════════════
+        
+        /**
+         * Draw/redraw the force-directed graph with given data
+         * @param {Object} graph - Graph data with nodes and links arrays
+         */
+        function drawGraph(graph) {
+            // Keep a reference of the graph used for rendering
+            currentGraphView = graph;
+            // Remove old elements
+            if (link) link.remove();
+            if (node) node.remove();
+
+            link = viewport.append("g")
+                    .attr("class", "links")
+                    .selectAll("line")
+                    .data(graph.links, d => {
+                        const s = typeof d.source === 'object' ? d.source.id : d.source;
+                        const t = typeof d.target === 'object' ? d.target.id : d.target;
+                        return `${s}->${t}`;
+                    })
+                    .enter()
+                    .append("line")
+                    .attr("class", "link")
+                    .on("click", function(event, d) {
+                        if (!removeEdgeMode) return;
+                        event.stopPropagation();
+                        // Normalize source/target ids
+                        const sid = typeof d.source === 'object' ? d.source.id : d.source;
+                        const tid = typeof d.target === 'object' ? d.target.id : d.target;
+                        // Find and remove the edge from graphData
+                        const idx = graphData.links.findIndex(l => {
+                            const ls = typeof l.source === 'object' ? l.source.id : l.source;
+                            const lt = typeof l.target === 'object' ? l.target.id : l.target;
+                            return ls === sid && lt === tid;
+                        });
+                        if (idx >= 0) {
+                            // Save removed edge for undo
+                            removedEdgesStack.push(graphData.links[idx]);
+                            graphData.links.splice(idx, 1);
+                            // Rebuild currentGraphView links to reflect removal preserving current filter/subgraph
+                            if (currentGraphView && currentGraphView !== graphData) {
+                                const allowedIds = new Set(currentGraphView.nodes.map(n => n.id));
+                                currentGraphView.links = graphData.links.filter(l => {
+                                    const ls = typeof l.source === 'object' ? l.source.id : l.source;
+                                    const lt = typeof l.target === 'object' ? l.target.id : l.target;
+                                    return allowedIds.has(ls) && allowedIds.has(lt);
+                                });
+                                drawGraph(currentGraphView);
+                            } else {
+                                drawGraph({ nodes: graphData.nodes, links: graphData.links });
+                            }
+                            // Enable undo button
+                            const undoBtn = document.getElementById('undoRemoveEdge');
+                            if (undoBtn) undoBtn.disabled = removedEdgesStack.length === 0;
+                        }
+                    });
+
+            node = viewport.append("g")
+                    .attr("class", "nodes")
+                    .selectAll("g")
+                    .data(graph.nodes, d => d.id)
+                    .enter()
+                    .append("g")
+                    .attr("class", "node")
+                    .call(d3.drag()
+                        .on("start", dragstarted)
+                        .on("drag", dragged)
+                        .on("end", dragended));
+
+            node.append("circle")
+                .attr("r", 20)
+                .on("mouseover", function(event, d) {
+                    // Prepopulate selected checkboxes from the selectedAttributes object
+                    let htmlContent = `<div style="display: flex; flex-direction: column; align-items: flex-start;">
+                                            <button id="close-tooltip" style="align-self: flex-end;">X</button>
+                                            <label class="tooltip-title">${d.id.toUpperCase()}</label>
+                                            <label class="tooltip-records">(${d.columns.rows_count} records)</label>
+                                            <hr>
+                                            <label>
+                                                <input type="checkbox" name="${d.id}-all" ${selectedAttributes[d.id] && selectedAttributes[d.id].length === Object.keys(d.columns).length - 1 ? 'checked' : ''}> <b>(*) Select All</b>
+                                            </label>`;
+
+                    for (let columnName in d.columns) {
+                        if (columnName !== "rows_count") {
+                            const isChecked = selectedAttributes[d.id] && selectedAttributes[d.id].includes(columnName) ? 'checked' : '';
+                            htmlContent += `<label>
+                                                <input type="checkbox" name="${d.id}-${columnName}" ${isChecked}> ${columnName}
+                                            </label>`;
+                        }
+                    }
+                    htmlContent += `</div>`;
+
+                    // Show the tooltip and make it interactive
+                    d3.select("#tooltip")
+                    .style("opacity", 1)
+                    .style("pointer-events", "auto") // Allow interaction with the tooltip
+                    .style("left", (event.pageX + 10) + "px")
+                    .style("top", (event.pageY - 10) + "px")
+                    .html(htmlContent);  // Show the tooltip with content
+
+                    // Add click event listener for the close button to hide and clear the tooltip content
+                    d3.select("#close-tooltip").on("click", function() {
+                        d3.select("#tooltip")
+                        .style("opacity", 0)    // Hide the tooltip
+                        .style("pointer-events", "none")  // Disable pointer events to avoid interaction after closing
+                        .html("");  // Clear the tooltip content
+                    });
+
+
+                    // Add event listeners for checkboxes to record their state
+                    d3.selectAll("input[type='checkbox']").on('change', function() {
+                        const attributeName = d3.select(this).attr('name');
+                        const propertyName = attributeName.split('-')[1];
+                        const isChecked = d3.select(this).property('checked');
+
+                        // Initialize the table's attributes array if it doesn't exist
+                        if (!selectedAttributes[d.id]) {
+                            selectedAttributes[d.id] = [];
+                        }
+
+                        // Update the selected state for the attribute
+                        if (isChecked) {
+                            if (!selectedAttributes[d.id].includes(propertyName)) {
+                                selectedAttributes[d.id].push(propertyName); // Add selected property
+                            }
+                        } else {
+                            selectedAttributes[d.id] = selectedAttributes[d.id].filter(attr => attr !== propertyName); // Remove deselected property
+                        }
+
+                        // Handle "Select All" checkbox functionality
+                        if (attributeName === `${d.id}-all`) {
+                            if (isChecked) {
+                                selectedAttributes[d.id] = Object.keys(d.columns).filter(col => col !== 'rows_count'); // Add all columns
+                                d3.selectAll(`input[name^='${d.id}-']`).property('checked', true); // Check all checkboxes
+                            } else {
+                                delete selectedAttributes[d.id]; // Remove all selections if "Select All" is unchecked
+                                d3.selectAll(`input[name^='${d.id}-']`).property('checked', false); // Uncheck all checkboxes
+                            }
+                        }
+
+                        // Remove the table from selectedAttributes if no properties are selected
+                        if (selectedAttributes[d.id] && selectedAttributes[d.id].length === 0) {
+                            delete selectedAttributes[d.id];  // Remove the table from the selectedAttributes object if no properties are selected
+                        }
+                    });
+                })
+                .on("mouseout", function() {
+                    // Do not hide the tooltip on mouseout to allow interaction
+                })
+                .on("click", function(event, d) {
+                    if (markingMode) {
+                        markNode(d.id, currentMarkColor);
+                        updateNodeMarkVisuals();
+                    } else if (multiSelectMode) {
+                        toggleNodeForPath(d.id);
+                        updateMultiSelectVisuals();
+                        updatePathNodesBadge();
+                    } else {
+                        document.getElementById('searchNode').value = d.id; // Populate search input with node ID
+                        searchNode(d.id); // Search and center the clicked node
+                    }
+                });
+
+            node.append("text")
+                .text(d => d.id)
+                .attr('x', 25)
+                .attr('y', 5)
+                .attr('fill', 'currentColor');
+
+            simulation.nodes(graph.nodes);
+            simulation.force("link").links(graph.links);
+            simulation.alpha(1).restart();
+
+            simulation.on("tick", () => {
+                link.attr("x1", d => d.source.x)
+                    .attr("y1", d => d.source.y)
+                    .attr("x2", d => d.target.x)
+                    .attr("y2", d => d.target.y);
+
+                node.attr("transform", d => `translate(${d.x}, ${d.y})`);
+            });
+            updateSelectedBadge();
+            // Restore any path highlight after redraw
+            if (selectedNodesForPath && selectedNodesForPath.length) {
+                highlightLinksInPath(selectedNodesForPath);
+            }
+            
+            // Update minimap when graph changes
+            if (minimapSvg) {
+                setTimeout(updateMinimap, 100);
+            }
+            
+            // Restore node marks after redraw
+            updateNodeMarkVisuals();
+        }
+
+        // Function to center the graph on a specific node
+        function centerNode(d) {
+            const container = document.getElementById("graph");
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            const transform = d3.zoomTransform(svg.node());
+            const x = width / 2 - (d.x * transform.k);
+            const y = height / 2 - (d.y * transform.k);
+
+            svg.transition()
+               .duration(750)
+               .call(
+                   d3.zoom().transform,
+                   d3.zoomIdentity.translate(x, y).scale(transform.k)
+               );
+
+            // Ensure the selected node is marked after centering
+            d3.selectAll("circle")
+              .classed("selected", node => node.id === d.id);
+        }
+
+        // Function to compute a subgraph up to a certain depth
+        function getSubgraphFromNode(nodeId, depth) {
+            const visited = new Set();
+            const resultNodes = new Set();
+            const resultLinks = [];
+
+            let currentDepth = 0;
+            let frontier = [nodeId];  // Nodes to explore at current depth
+
+            while (currentDepth < depth && frontier.length > 0) {
+                let nextFrontier = [];
+
+                for (let currentNode of frontier) {
+                    if (!visited.has(currentNode)) {
+                        visited.add(currentNode);
+                        resultNodes.add(currentNode);
+
+                        graphData.links.forEach(link => {
+                            // Ensure both source and target are valid and included
+                            if (link.source.id && link.target.id) {
+                                if (link.source.id === currentNode && !visited.has(link.target.id)) {
+                                    resultLinks.push(link);
+                                    nextFrontier.push(link.target.id);
+                                    resultNodes.add(link.target.id); // Add target to result nodes
+                                } else if (link.target.id === currentNode && !visited.has(link.source.id)) {
+                                    resultLinks.push(link);
+                                    nextFrontier.push(link.source.id);
+                                    resultNodes.add(link.source.id); // Add source to result nodes
+                                }
+                            }
+                        });
+                    }
+                }
+
+                frontier = nextFrontier;
+                currentDepth += 1;
+            }
+
+            // Extract node objects and links for rendering
+            const subgraphNodes = graphData.nodes.filter(n => resultNodes.has(n.id));
+            return { nodes: subgraphNodes, links: resultLinks };
+        }
+
+        // Search and display ego graph based on depth
+        function searchNode(nodeId) {
+            const depth = parseInt(document.getElementById("depthInput").value, 10);
+
+            // Clear previous highlights and reset node styles
+            d3.selectAll("circle").classed("selected", false);
+
+            // Save the current graph before search
+            previousGraph = { nodes: [...graphData.nodes], links: [...graphData.links] };
+            document.getElementById("backButton").disabled = false; // Enable 'Go Back' button
+
+            // Check if the node exists in the graph
+            const foundNode = graphData.nodes.find(n => n.id.toLowerCase() === nodeId.toLowerCase());
+            if (foundNode) {
+                // Get the subgraph up to the specified depth
+                const subgraph = getSubgraphFromNode(foundNode.id, depth);
+
+                drawGraph(subgraph);  // Re-draw the graph with the subgraph
+
+                // After drawing, mark the searched node with selected style
+                d3.selectAll("circle")
+                    .filter(d => d.id.toLowerCase() === nodeId.toLowerCase())
+                    .classed("selected", true);
+
+                centerNode(foundNode); // Center the searched node
+                updateSelectedBadge();
+            }
+        }
+
+        // Function to restore the previous graph
+        function goBack() {
+            if (previousGraph) {
+                drawGraph(previousGraph);  // Restore the previous graph
+                document.getElementById("backButton").disabled = true; // Disable 'Go Back' button
+                updateSelectedBadge();
+            }
+        }
+
+        // Function to display the full graph
+        function showFullGraph() {
+            drawGraph(graphData);  // Restore the full graph
+            document.getElementById("backButton").disabled = true; // Disable 'Go Back' button
+            updateSelectedBadge();
+        }
+
+        document.getElementById("searchButton").onclick = function() {
+            const searchNodeValue = document.getElementById("searchNode").value.trim();
+            searchNode(searchNodeValue);
+        };
+
+        document.getElementById("backButton").onclick = goBack;
+
+        document.getElementById("fullGraphButton").onclick = showFullGraph;
+        
+        // Clear selection and reset
+        function clearSelection() {
+            for (const key in selectedAttributes) delete selectedAttributes[key];
+            d3.selectAll("circle").classed("selected", false);
+            updateSelectedBadge();
+        }
+        document.getElementById('clearSelection').onclick = clearSelection;
+        
+        // Selection badge updater
+        function updateSelectedBadge() {
+            const count = d3.selectAll('circle.selected').nodes().length;
+            const badge = document.getElementById('selectedBadge');
+            badge.textContent = `${count} selected`;
+        }
+        // Theme toggle
+        (function themeInit(){
+            const body = document.body;
+            const key = 'dbviz-theme';
+            const saved = localStorage.getItem(key);
+            if (saved === 'dark') body.classList.add('dark-theme');
+            document.getElementById('themeToggle').addEventListener('click', () => {
+                body.classList.toggle('dark-theme');
+                localStorage.setItem(key, body.classList.contains('dark-theme') ? 'dark' : 'light');
+            });
+        })();
+        // Sidebar toggle with persistence
+        (function sidebarInit(){
+            const sidebar = document.querySelector('.input-form');
+            const toggle = document.getElementById('sidebarToggle');
+            const key = 'dbviz-sidebar';
+            const saved = localStorage.getItem(key);
+            if (saved === 'collapsed') sidebar.classList.add('collapsed');
+            toggle.addEventListener('click', () => {
+                sidebar.classList.toggle('collapsed');
+                localStorage.setItem(key, sidebar.classList.contains('collapsed') ? 'collapsed' : 'expanded');
+            });
+        })();
+
+        // Drag functions
+        function dragstarted(event, d) {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+        }
+
+        function dragged(event, d) {
+            d.fx = event.x;
+            d.fy = event.y;
+        }
+
+        function dragended(event, d) {
+            if (!event.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+        }
+
+        // Render the graph only when D3 is available
+        function initWhenD3Ready() {
+            if (window.d3 && typeof d3.select === 'function') {
+                renderGraph();
+                // Re-render the graph on window resize
+                window.addEventListener('resize', () => renderGraph(graphData));
+                // Zoom control buttons
+                const svgSel = () => svg;
+                document.getElementById('zoom-in').onclick = () => {
+                    if (!svgSel()) return;
+                    svgSel().transition().duration(150).call(zoomHandler.scaleBy, 1.2);
+                };
+                document.getElementById('zoom-out').onclick = () => {
+                    if (!svgSel()) return;
+                    svgSel().transition().duration(150).call(zoomHandler.scaleBy, 0.8);
+                };
+                document.getElementById('zoom-reset').onclick = () => {
+                    if (!svgSel()) return;
+                    svgSel().transition().duration(150).call(zoomHandler.transform, d3.zoomIdentity);
+                };
+                // Enhanced keyboard shortcuts
+                window.addEventListener('keydown', (e) => {
+                    // Ignore if user is typing in input fields
+                    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                    
+                    switch(e.key.toLowerCase()) {
+                        case '+':
+                        case '=':
+                            document.getElementById('zoom-in').click();
+                            break;
+                        case '-':
+                            document.getElementById('zoom-out').click();
+                            break;
+                        case 'r':
+                            document.getElementById('zoom-reset').click();
+                            break;
+                        case 'f':
+                            fitGraphToScreen();
+                            break;
+                        case 's':
+                            document.getElementById('sidebarToggle').click();
+                            break;
+                        case '?':
+                            toggleShortcutsPanel();
+                            break;
+                        case 'escape':
+                            document.getElementById('shortcuts-panel').style.display = 'none';
+                            break;
+                    }
+                });
+                // Center selected
+                document.getElementById('center-selected').onclick = () => {
+                    const selected = d3.selectAll('circle.selected').datum();
+                    if (selected) centerNode(selected);
+                };
+                // Initialize scale bar
+                updateScaleBar(1);
+                
+                // Wire up UI enhancement buttons
+                document.getElementById('exportBtn').onclick = () => {
+                    const menu = document.getElementById('export-menu');
+                    menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+                };
+                
+                document.getElementById('shortcutsBtn').onclick = toggleShortcutsPanel;
+                document.getElementById('fitToScreen').onclick = fitGraphToScreen;
+                
+                document.getElementById('toggleMinimap').onclick = () => {
+                    const minimap = document.getElementById('minimap');
+                    minimap.style.display = minimap.style.display === 'none' ? 'block' : 'none';
+                };
+                
+                document.getElementById('togglePerf').onclick = () => {
+                    const perf = document.getElementById('perf-indicator');
+                    perf.style.display = perf.style.display === 'none' ? 'block' : 'none';
+                };
+                
+                // Remove edge mode
+                document.getElementById('removeEdgeToggle').onclick = () => {
+                    removeEdgeMode = !removeEdgeMode;
+                    const btn = document.getElementById('removeEdgeToggle');
+                    const graph = document.getElementById('graph');
+                    if (removeEdgeMode) {
+                        btn.style.background = 'linear-gradient(135deg, #ef4444, #dc2626)';
+                        btn.style.borderColor = '#ef4444';
+                        btn.style.color = 'white';
+                        graph.classList.add('remove-edge-active');
+                        // Turning off other modes
+                        multiSelectMode = false;
+                        markingMode = false;
+                    } else {
+                        btn.style.background = '';
+                        btn.style.borderColor = '';
+                        btn.style.color = '';
+                        graph.classList.remove('remove-edge-active');
+                    }
+                };
+                document.getElementById('undoRemoveEdge').onclick = () => {
+                    const last = removedEdgesStack.pop();
+                    if (!last) return;
+                    // Normalize ids
+                    const sid = typeof last.source === 'object' ? last.source.id : last.source;
+                    const tid = typeof last.target === 'object' ? last.target.id : last.target;
+                    // Avoid duplicates
+                    const exists = graphData.links.some(l => {
+                        const ls = typeof l.source === 'object' ? l.source.id : l.source;
+                        const lt = typeof l.target === 'object' ? l.target.id : l.target;
+                        return ls === sid && lt === tid;
+                    });
+                    if (!exists) graphData.links.push(last);
+                    // Re-render respecting current view filter
+                    if (currentGraphView && currentGraphView !== graphData) {
+                        const allowedIds = new Set(currentGraphView.nodes.map(n => n.id));
+                        currentGraphView.links = graphData.links.filter(l => {
+                            const ls = typeof l.source === 'object' ? l.source.id : l.source;
+                            const lt = typeof l.target === 'object' ? l.target.id : l.target;
+                            return allowedIds.has(ls) && allowedIds.has(lt);
+                        });
+                        drawGraph(currentGraphView);
+                    } else {
+                        drawGraph({ nodes: graphData.nodes, links: graphData.links });
+                    }
+                    document.getElementById('undoRemoveEdge').disabled = removedEdgesStack.length === 0;
+                };
+                document.getElementById('undoRemoveEdge').disabled = removedEdgesStack.length === 0;
+                
+                // Close export menu when clicking outside
+                document.addEventListener('click', (e) => {
+                    if (!e.target.closest('#exportBtn') && !e.target.closest('#export-menu')) {
+                        document.getElementById('export-menu').style.display = 'none';
+                    }
+                });
+                
+                // Node marking functionality
+                document.getElementById('startMarking').onclick = () => {
+                    markingMode = !markingMode;
+                    multiSelectMode = false; // Disable multi-select when marking
+                    
+                    const btn = document.getElementById('startMarking');
+                    const graph = document.getElementById('graph');
+                    const multiBtn = document.getElementById('startMultiSelect');
+                    
+                    if (markingMode) {
+                        btn.innerHTML = '<span>⏹️</span> Stop Marking';
+                        btn.style.background = 'linear-gradient(135deg, #ef4444, #dc2626)';
+                        btn.style.borderColor = '#ef4444';
+                        btn.style.color = 'white';
+                        graph.classList.add('marking-active');
+                        
+                        // Reset multi-select button
+                        multiBtn.innerHTML = '<span>🎯</span> Multi-Select';
+                        multiBtn.style.background = '';
+                        multiBtn.style.borderColor = '';
+                        multiBtn.style.color = '';
+                        graph.classList.remove('multi-select-active');
+                    } else {
+                        btn.innerHTML = '<span>🎨</span> Mark Nodes';
+                        btn.style.background = '';
+                        btn.style.borderColor = '';
+                        btn.style.color = '';
+                        graph.classList.remove('marking-active');
+                    }
+                };
+                
+                document.getElementById('clearMarks').onclick = () => {
+                    clearAllMarks();
+                };
+                
+                // Color picker functionality
+                document.querySelectorAll('.color-option').forEach(option => {
+                    option.addEventListener('click', () => {
+                        document.querySelectorAll('.color-option').forEach(o => o.classList.remove('active'));
+                        option.classList.add('active');
+                        currentMarkColor = option.dataset.color;
+                        
+                        // Update cursor if in marking mode
+                        if (markingMode) {
+                            updateMarkingCursor();
+                        }
+                    });
+                });
+                // Multi-select toggling with enhanced UI
+                document.getElementById('startMultiSelect').onclick = () => {
+                    multiSelectMode = !multiSelectMode;
+                    markingMode = false; // Disable marking when multi-selecting
+                    
+                    const btn = document.getElementById('startMultiSelect');
+                    const graph = document.getElementById('graph');
+                    const markBtn = document.getElementById('startMarking');
+                    
+                    if (multiSelectMode) {
+                        btn.innerHTML = '<span>⏹️</span> Stop Select';
+                        btn.style.background = 'linear-gradient(135deg, #ef4444, #dc2626)';
+                        btn.style.borderColor = '#ef4444';
+                        btn.style.color = 'white';
+                        graph.classList.add('multi-select-active');
+                        
+                        // Reset marking button
+                        markBtn.innerHTML = '<span>🎨</span> Mark Nodes';
+                        markBtn.style.background = '';
+                        markBtn.style.borderColor = '';
+                        markBtn.style.color = '';
+                        graph.classList.remove('marking-active');
+                    } else {
+                        btn.innerHTML = '<span>🎯</span> Multi-Select';
+                        btn.style.background = '';
+                        btn.style.borderColor = '';
+                        btn.style.color = '';
+                        graph.classList.remove('multi-select-active');
+                    }
+                    updatePathNodesBadge();
+                };
+                document.getElementById('clearPath').onclick = () => {
+                    clearPathHighlight();
+                };
+                document.getElementById('findShortestPath').onclick = () => {
+                    if (selectedNodesForPath.length < 2) return;
+                    let path = null;
+                    if (selectedNodesForPath.length === 2) {
+                        path = computeShortestPath(selectedNodesForPath[0], selectedNodesForPath[1]);
+                    } else {
+                        path = computePathThroughStops(selectedNodesForPath);
+                    }
+                    if (path && path.length) {
+                        highlightCustomPath(path);
+                        showPathOnly(path);
+                        centerPath(path);
+                    }
+                };
+                document.getElementById('applyCustomPath').onclick = () => {
+                    const input = document.getElementById('customPathInput').value.trim();
+                    if (!input) return;
+                    const ids = input.split(',').map(s => s.trim()).filter(Boolean);
+                    // Compute multi-stop path if 2+ ids are provided
+                    let path = null;
+                    if (ids.length >= 2) {
+                        path = ids.length === 2
+                            ? computeShortestPath(ids[0], ids[1])
+                            : computePathThroughStops(ids);
+                    }
+                    const finalPath = (path && path.length) ? path : ids;
+                    highlightCustomPath(finalPath);
+                    showPathOnly(finalPath);
+                    centerPath(finalPath);
+                };
+            } else {
+                setTimeout(initWhenD3Ready, 50);
+            }
+        }
+        initWhenD3Ready();
+
+        // Scale bar updater
+        function updateScaleBar(k) {
+            const bar = document.querySelector('#scale-bar .bar');
+            const label = document.querySelector('#scale-bar .label');
+            if (!bar || !label) return;
+            const width = Math.max(40, Math.min(160, 100 / k));
+            bar.style.width = `${width}px`;
+            label.textContent = `${Math.round(k * 100)}%`;
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // NODE MARKING SYSTEM
+        // ═══════════════════════════════════════════════════════════════
+        
+        /**
+         * Mark a node with a specific color
+         * @param {string} nodeId - Node ID to mark
+         * @param {string} color - Color to mark with
+         */
+        function markNode(nodeId, color) {
+            if (color === 'none' || !color) {
+                delete nodeMarks[nodeId];
+            } else {
+                nodeMarks[nodeId] = color;
+            }
+        }
+        
+        /**
+         * Update visual appearance of marked nodes
+         */
+        function updateNodeMarkVisuals() {
+            d3.selectAll('.node').each(function(d) {
+                const nodeGroup = d3.select(this);
+                const circle = nodeGroup.select('circle');
+                
+                // Remove all marking classes
+                const markingClasses = ['marked-red', 'marked-blue', 'marked-green', 'marked-yellow', 
+                                       'marked-purple', 'marked-pink', 'marked-orange', 'marked-teal'];
+                markingClasses.forEach(cls => circle.classed(cls, false));
+                
+                // Apply current mark if exists
+                if (nodeMarks[d.id]) {
+                    circle.classed(`marked-${nodeMarks[d.id]}`, true);
+                }
+            });
+        }
+        
+        /**
+         * Clear all node marks
+         */
+        function clearAllMarks() {
+            for (const key in nodeMarks) delete nodeMarks[key];
+            updateNodeMarkVisuals();
+        }
+        
+        /**
+         * Update marking cursor based on current color
+         */
+        function updateMarkingCursor() {
+            const colorMap = {
+                'red': '#ef4444', 'blue': '#3b82f6', 'green': '#22c55e', 'yellow': '#eab308',
+                'purple': '#a855f7', 'pink': '#ec4899', 'orange': '#f97316', 'teal': '#14b8a6'
+            };
+            const color = colorMap[currentMarkColor] || '#ef4444';
+            const cursorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="${color}" stroke="white" stroke-width="2"/></svg>`;
+            const cursorUrl = `url('data:image/svg+xml;utf8,${encodeURIComponent(cursorSvg)}'), auto`;
+            document.getElementById('graph').style.cursor = markingMode ? cursorUrl : '';
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // PATH FINDING UI HELPERS
+        // ═══════════════════════════════════════════════════════════════
+        
+        /**
+         * Check if a node is in the current path selection
+         * @param {string} id - Node ID to check
+         * @returns {boolean} True if node is selected for path
+         */
+        function isNodeInPath(id) {
+            return selectedNodesForPath.includes(id);
+        }
+        
+        /**
+         * Toggle a node's selection for path finding
+         * @param {string} id - Node ID to toggle
+         */
+        function toggleNodeForPath(id) {
+            const i = selectedNodesForPath.indexOf(id);
+            if (i >= 0) selectedNodesForPath.splice(i, 1);
+            else selectedNodesForPath.push(id);
+        }
+        
+        /**
+         * Update visual indicators for multi-select mode
+         */
+        function updateMultiSelectVisuals() {
+            d3.selectAll('.node')
+                .classed('multi-select-node', d => isNodeInPath(d.id))
+                .each(function(d) {
+                    const nodeGroup = d3.select(this);
+                    const existingIndicator = nodeGroup.select('.multi-select-indicator');
+                    
+                    if (isNodeInPath(d.id)) {
+                        if (existingIndicator.empty()) {
+                            const index = selectedNodesForPath.indexOf(d.id) + 1;
+                            nodeGroup.append('circle')
+                                .attr('class', 'multi-select-indicator')
+                                .attr('r', 10)
+                                .attr('cx', 15)
+                                .attr('cy', -15)
+                                .style('fill', 'linear-gradient(135deg, #f59e0b, #d97706)')
+                                .style('stroke', 'white')
+                                .style('stroke-width', '2px');
+                            
+                            nodeGroup.append('text')
+                                .attr('class', 'multi-select-indicator')
+                                .attr('x', 15)
+                                .attr('y', -10)
+                                .attr('text-anchor', 'middle')
+                                .style('fill', 'white')
+                                .style('font-size', '10px')
+                                .style('font-weight', '700')
+                                .text(index);
+                        } else {
+                            // Update the number
+                            const index = selectedNodesForPath.indexOf(d.id) + 1;
+                            nodeGroup.select('text.multi-select-indicator').text(index);
+                        }
+                    } else {
+                        existingIndicator.remove();
+                        nodeGroup.selectAll('.multi-select-indicator').remove();
+                    }
+                });
+        }
+        
+        /**
+         * Update the path nodes badge count
+         */
+        function updatePathNodesBadge() {
+            const badge = document.getElementById('pathNodesBadge');
+            const count = selectedNodesForPath.length;
+            badge.textContent = `${count} node${count !== 1 ? 's' : ''}`;
+            
+            // Enable/disable Find Path button
+            const findBtn = document.getElementById('findShortestPath');
+            if (count >= 2) {
+                findBtn.disabled = false;
+                findBtn.style.opacity = '1';
+                findBtn.style.cursor = 'pointer';
+            } else {
+                findBtn.disabled = true;
+                findBtn.style.opacity = '0.5';
+                findBtn.style.cursor = 'not-allowed';
+            }
+        }
+        /**
+         * Clear all path highlighting and multi-select indicators
+         */
+        function clearPathHighlight() {
+            selectedNodesForPath = [];
+            d3.selectAll('.path-node').classed('path-node', false);
+            d3.selectAll('.path-link').classed('path-link', false);
+            d3.selectAll('.path-start').classed('path-start', false);
+            d3.selectAll('.path-end').classed('path-end', false);
+            d3.selectAll('.multi-select-node').classed('multi-select-node', false);
+            d3.selectAll('.multi-select-indicator').remove();
+            d3.selectAll('.node').style('opacity', 1);
+            d3.selectAll('.links line').style('opacity', 1);
+            updatePathNodesBadge();
+        }
+        function highlightLinksInPath(nodeIds) {
+            // Highlight nodes and mark start/end
+            d3.selectAll('.node')
+                .classed('path-node', d => nodeIds.includes(d.id))
+                .classed('path-start', d => d.id === nodeIds[0])
+                .classed('path-end', d => d.id === nodeIds[nodeIds.length - 1]);
+            // Highlight links if both ends are in selection and follow sequence adjacency
+            const indexById = Object.fromEntries(nodeIds.map((id, idx) => [id, idx]));
+            d3.selectAll('.links line')
+                .classed('path-link', d => {
+                    const a = typeof d.source === 'object' ? d.source.id : d.source;
+                    const b = typeof d.target === 'object' ? d.target.id : d.target;
+                    const ia = indexById[a];
+                    const ib = indexById[b];
+                    return ia !== undefined && ib !== undefined && Math.abs(ia - ib) === 1;
+                });
+        }
+        function highlightCustomPath(ids) {
+            clearPathHighlight();
+            selectedNodesForPath = ids.slice();
+            highlightLinksInPath(selectedNodesForPath);
+            updateSelectedBadge();
+        }
+        function centerPath(pathIds) {
+            if (!svg || !pathIds || !pathIds.length) return;
+            const nodesSel = d3.selectAll('.node').filter(d => pathIds.includes(d.id));
+            const positions = [];
+            nodesSel.each(function(d){ if (typeof d.x === 'number' && typeof d.y === 'number') positions.push([d.x, d.y]); });
+            if (!positions.length) return;
+            const xs = positions.map(p => p[0]);
+            const ys = positions.map(p => p[1]);
+            const minX = Math.min(...xs), maxX = Math.max(...xs);
+            const minY = Math.min(...ys), maxY = Math.max(...ys);
+            const bboxWidth = Math.max(1, maxX - minX);
+            const bboxHeight = Math.max(1, maxY - minY);
+            const container = document.getElementById('graph');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            const padding = 60;
+            const scale = Math.min(
+                (width - padding * 2) / bboxWidth,
+                (height - padding * 2) / bboxHeight,
+                3
+            );
+            const centerX = (minX + maxX) / 2;
+            const centerY = (minY + maxY) / 2;
+            const transform = d3.zoomIdentity
+                .translate(width / 2, height / 2)
+                .scale(scale)
+                .translate(-centerX, -centerY);
+            svg.transition().duration(400).call(zoomHandler.transform, transform);
+        }
+        // Render only nodes and links involved in the path (but keep data to allow interactions)
+        function showPathOnly(pathIds) {
+            const setIds = new Set(pathIds);
+            // Dim non-path nodes
+            d3.selectAll('.node').style('opacity', d => setIds.has(d.id) ? 1 : 0.15);
+            // Dim non-path links
+            d3.selectAll('.links line').style('opacity', d => {
+                const a = typeof d.source === 'object' ? d.source.id : d.source;
+                const b = typeof d.target === 'object' ? d.target.id : d.target;
+                return setIds.has(a) && setIds.has(b) ? 1 : 0.1;
+            });
+        }
+
+        // Compute shortest path using BFS on current graphData
+        function computeShortestPath(startId, endId) {
+            if (!graphData || !graphData.nodes || !graphData.links) return null;
+            const neighbors = new Map();
+            graphData.nodes.forEach(n => neighbors.set(n.id, []));
+            graphData.links.forEach(l => {
+                const a = l.source.id ? l.source.id : l.source;
+                const b = l.target.id ? l.target.id : l.target;
+                if (neighbors.has(a)) neighbors.get(a).push(b);
+                if (neighbors.has(b)) neighbors.get(b).push(a);
+            });
+            const queue = [startId];
+            const visited = new Set([startId]);
+            const prev = new Map();
+            while (queue.length) {
+                const cur = queue.shift();
+                if (cur === endId) break;
+                for (const nxt of neighbors.get(cur) || []) {
+                    if (!visited.has(nxt)) {
+                        visited.add(nxt);
+                        prev.set(nxt, cur);
+                        queue.push(nxt);
+                    }
+                }
+            }
+            if (!visited.has(endId)) return null;
+            const path = [];
+            for (let at = endId; at != null; at = prev.get(at)) path.push(at);
+            path.reverse();
+            return path;
+        }
+        // Compute a path that goes through multiple stops in order: s0 -> s1 -> ... -> sn
+        function computePathThroughStops(stops) {
+            if (!stops || stops.length < 2) return stops || [];
+            const segments = [];
+            for (let i = 0; i < stops.length - 1; i++) {
+                const a = stops[i];
+                const b = stops[i + 1];
+                const seg = computeShortestPath(a, b);
+                if (!seg || !seg.length) return null;
+                if (i === 0) segments.push(...seg);
+                else segments.push(...seg.slice(1)); // avoid duplicating junction
+            }
+            return segments;
+        }
+
+        document.getElementById("build-query").addEventListener("click", function() {
+            const ql = document.getElementById('query-loading');
+            ql.style.display = 'flex';
+            // Check if selectedAttributes has any data
+            if (Object.keys(selectedAttributes).length === 0) {
+                ql.style.display = 'none';
+                alert("No attributes selected!");
+                return;
+            }
+
+            // Send selectedAttributes to the server
+            fetch("/build-query", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ selectedAttributes: selectedAttributes })
+            })
+            .then(response => response.json())
+            .then(data => {
+                ql.style.display = 'none';
+                openSqlModal(data.query ?? data);
+            })
+            .catch(error => {
+                ql.style.display = 'none';
+                console.error("Error building query:", error);
+                openSqlModal({ error: String(error) });
+            });
+        });
+
+        // Simple SQL formatter (very lightweight): line breaks before major keywords
+        function formatSql(sql) {
+            if (typeof sql !== 'string') return JSON.stringify(sql, null, 2);
+            const keywords = [
+                'SELECT', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT',
+                'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE', 'JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'INNER JOIN', 'OUTER JOIN', 'ON'
+            ];
+            let out = sql;
+            keywords.forEach(k => {
+                const re = new RegExp('\\b' + k.replace(' ', '\\s+') + '\\b', 'gi');
+                out = out.replace(re, '\n' + k.toUpperCase());
+            });
+            // Normalize multiple newlines
+            out = out.replace(/\n{2,}/g, '\n');
+            return out.trim();
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // SQL EDITING FUNCTIONALITY
+        // ═══════════════════════════════════════════════════════════════
+        
+        let originalSqlContent = '';
+        let isEditMode = false;
+
+        /**
+         * Open SQL modal with given payload
+         * @param {string|object} payload - SQL string or object containing SQL
+         */
+        function openSqlModal(payload) {
+            const modal = document.getElementById('modal-backdrop');
+            let sqlText = '';
+            
+            if (payload && typeof payload === 'object' && 'sql' in payload) {
+                sqlText = payload.sql;
+            } else if (typeof payload === 'string') {
+                sqlText = payload;
+            } else {
+                sqlText = JSON.stringify(payload, null, 2);
+            }
+            
+            originalSqlContent = sqlText;
+            const formatted = formatSql(sqlText);
+            
+            // Reset to view mode
+            isEditMode = false;
+            renderSqlContent(formatted);
+            modal.style.display = 'flex';
+        }
+
+        /**
+         * Render SQL content in either view or edit mode
+         * @param {string} content - SQL content to render
+         */
+        function renderSqlContent(content) {
+            const body = document.getElementById('modal-body');
+            const editBtn = document.getElementById('edit-sql');
+            
+            if (isEditMode) {
+                // Edit mode: textarea with actions
+                body.innerHTML = `
+                    <textarea class="sql-editor" id="sql-textarea">${escapeHtml(content)}</textarea>
+                    <div class="edit-mode-actions">
+                        <button class="save-btn" onclick="saveSqlChanges()">💾 Save Changes</button>
+                        <button onclick="revertSqlChanges()">↩️ Revert</button>
+                        <button onclick="formatCurrentSql()">🎨 Format</button>
+                    </div>
+                `;
+                editBtn.innerHTML = '<span>👁️</span> View Mode';
+                editBtn.style.background = 'rgba(239, 68, 68, 0.1)';
+                editBtn.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+                editBtn.style.color = '#ef4444';
+            } else {
+                // View mode: read-only pre
+                body.innerHTML = '<pre class="sql-block">' + escapeHtml(content) + '</pre>';
+                editBtn.innerHTML = '<span>✏️</span> Edit SQL';
+                editBtn.style.background = 'rgba(88,101,242,0.1)';
+                editBtn.style.borderColor = 'rgba(88,101,242,0.3)';
+                editBtn.style.color = 'var(--primary)';
+            }
+        }
+
+        /**
+         * Toggle between edit and view modes
+         */
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            const currentContent = isEditMode ? 
+                originalSqlContent : 
+                (document.getElementById('sql-textarea')?.value || originalSqlContent);
+            renderSqlContent(formatSql(currentContent));
+        }
+
+        /**
+         * Save changes made in edit mode
+         */
+        function saveSqlChanges() {
+            const textarea = document.getElementById('sql-textarea');
+            if (textarea) {
+                originalSqlContent = textarea.value;
+                isEditMode = false;
+                renderSqlContent(formatSql(originalSqlContent));
+                showCopyToast('Changes saved!');
+            }
+        }
+
+        /**
+         * Revert changes and go back to view mode
+         */
+        function revertSqlChanges() {
+            isEditMode = false;
+            renderSqlContent(formatSql(originalSqlContent));
+        }
+
+        /**
+         * Format the current SQL in the editor
+         */
+        function formatCurrentSql() {
+            const textarea = document.getElementById('sql-textarea');
+            if (textarea) {
+                textarea.value = formatSql(textarea.value);
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;');
+        }
+
+        document.getElementById('modal-close').onclick = () => {
+            document.getElementById('modal-backdrop').style.display = 'none';
+        };
+        document.getElementById('close-modal').onclick = () => {
+            document.getElementById('modal-backdrop').style.display = 'none';
+        };
+        /**
+         * Copy SQL to clipboard and show success toast
+         */
+        document.getElementById('copy-sql').onclick = async () => {
+            let textToCopy = '';
+            const pre = document.querySelector('#modal-body pre');
+            const textarea = document.getElementById('sql-textarea');
+            
+            if (textarea) {
+                textToCopy = textarea.value;
+            } else if (pre) {
+                textToCopy = pre.innerText;
+            } else {
+                return;
+            }
+            
+            try {
+                await navigator.clipboard.writeText(textToCopy);
+                showCopyToast();
+            } catch (error) {
+                console.warn('Copy failed:', error);
+                // Fallback: select text for manual copy
+                if (textarea) {
+                    textarea.select();
+                } else if (pre) {
+                    const range = document.createRange();
+                    range.selectNodeContents(pre);
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            }
+        };
+
+        /**
+         * Wire up edit button functionality
+         */
+        document.getElementById('edit-sql').onclick = toggleEditMode;
+
+        /**
+         * Show copy success toast notification
+         * @param {string} message - Optional custom message
+         */
+        function showCopyToast(message = 'SQL copied to clipboard!') {
+            const toast = document.getElementById('copy-toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 2000);
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // UI ENHANCEMENTS AND UTILITIES
+        // ═══════════════════════════════════════════════════════════════
+        
+        let minimapSvg = null;
+        let performanceMonitor = { fps: 0, lastTime: 0, frameCount: 0 };
+        let minimapBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0, scale: 1 };
+        let isDraggingMinimap = false;
+        
+        /**
+         * Initialize minimap with drag functionality
+         */
+        function initMinimap() {
+            if (!graphData || !graphData.nodes) return;
+            
+            const minimap = document.getElementById('minimap');
+            if (!minimap) return;
+            
+            minimapSvg = d3.select('#minimap').append('svg');
+            
+            // Make minimap draggable
+            setupMinimapDrag();
+            
+            // Update minimap initially and on zoom/pan changes
+            updateMinimap();
+            
+            // Update minimap on main graph changes
+            if (zoomHandler) {
+                svg.on('zoom.minimap', updateMinimapViewport);
+            }
+        }
+        
+        /**
+         * Setup minimap drag functionality
+         */
+        function setupMinimapDrag() {
+            const minimap = document.getElementById('minimap');
+            let startX, startY, startLeft, startTop;
+            
+            minimap.addEventListener('mousedown', (e) => {
+                if (e.target.classList.contains('minimap-viewport')) return; // Don't drag when clicking viewport
+                
+                isDraggingMinimap = true;
+                minimap.classList.add('dragging');
+                
+                startX = e.clientX;
+                startY = e.clientY;
+                startLeft = minimap.offsetLeft;
+                startTop = minimap.offsetTop;
+                
+                document.addEventListener('mousemove', onMinimapDrag);
+                document.addEventListener('mouseup', onMinimapDragEnd);
+                e.preventDefault();
+            });
+            
+            function onMinimapDrag(e) {
+                if (!isDraggingMinimap) return;
+                
+                const deltaX = e.clientX - startX;
+                const deltaY = e.clientY - startY;
+                
+                const newLeft = Math.max(12, Math.min(window.innerWidth - 162, startLeft + deltaX));
+                const newTop = Math.max(12, Math.min(window.innerHeight - 112, startTop + deltaY));
+                
+                minimap.style.left = newLeft + 'px';
+                minimap.style.top = newTop + 'px';
+                minimap.style.right = 'auto';
+                minimap.style.bottom = 'auto';
+            }
+            
+            function onMinimapDragEnd() {
+                isDraggingMinimap = false;
+                minimap.classList.remove('dragging');
+                document.removeEventListener('mousemove', onMinimapDrag);
+                document.removeEventListener('mouseup', onMinimapDragEnd);
+            }
+        }
+        
+        /**
+         * Update minimap view with current graph state
+         */
+        function updateMinimap() {
+            if (!minimapSvg || !graphData) return;
+            
+            const minimapWidth = 150;
+            const minimapHeight = 100;
+            const padding = 10;
+            
+            // Calculate bounds of all nodes
+            const xs = graphData.nodes.map(d => d.x || 0);
+            const ys = graphData.nodes.map(d => d.y || 0);
+            const minX = Math.min(...xs), maxX = Math.max(...xs);
+            const minY = Math.min(...ys), maxY = Math.max(...ys);
+            
+            minimapBounds = { minX, maxX, minY, maxY };
+            
+            const bboxWidth = maxX - minX || 1;
+            const bboxHeight = maxY - minY || 1;
+            const scaleX = (minimapWidth - padding * 2) / bboxWidth;
+            const scaleY = (minimapHeight - padding * 2) / bboxHeight;
+            const scale = Math.min(scaleX, scaleY);
+            minimapBounds.scale = scale;
+            
+            minimapSvg.selectAll('*').remove();
+            
+            // Draw links first (behind nodes)
+            minimapSvg.selectAll('line')
+                .data(graphData.links)
+                .enter()
+                .append('line')
+                .attr('x1', d => ((d.source.x || 0) - minX) * scale + padding)
+                .attr('y1', d => ((d.source.y || 0) - minY) * scale + padding)
+                .attr('x2', d => ((d.target.x || 0) - minX) * scale + padding)
+                .attr('y2', d => ((d.target.y || 0) - minY) * scale + padding)
+                .attr('stroke', '#666')
+                .attr('stroke-width', 0.5)
+                .attr('opacity', 0.6);
+            
+            // Draw nodes
+            minimapSvg.selectAll('circle')
+                .data(graphData.nodes)
+                .enter()
+                .append('circle')
+                .attr('class', 'minimap-node')
+                .attr('cx', d => (d.x - minX) * scale + padding)
+                .attr('cy', d => (d.y - minY) * scale + padding)
+                .attr('r', 2)
+                .attr('fill', '#8ecae6')
+                .attr('stroke', '#fff')
+                .attr('stroke-width', 0.5)
+                .on('click', (event, d) => {
+                    // Center main graph on clicked node
+                    centerNode(d);
+                });
+            
+            // Add viewport rectangle
+            updateMinimapViewport();
+        }
+        
+        /**
+         * Update minimap viewport rectangle based on current zoom/pan
+         */
+        function updateMinimapViewport() {
+            if (!minimapSvg || !svg) return;
+            
+            const minimapWidth = 150;
+            const minimapHeight = 100;
+            const padding = 10;
+            
+            // Get current transform
+            const transform = d3.zoomTransform(svg.node());
+            const container = document.getElementById('graph');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            // Calculate viewport bounds in graph coordinates
+            const viewportMinX = -transform.x / transform.k;
+            const viewportMaxX = (width - transform.x) / transform.k;
+            const viewportMinY = -transform.y / transform.k;
+            const viewportMaxY = (height - transform.y) / transform.k;
+            
+            // Convert to minimap coordinates
+            const scale = minimapBounds.scale;
+            const rectX = (viewportMinX - minimapBounds.minX) * scale + padding;
+            const rectY = (viewportMinY - minimapBounds.minY) * scale + padding;
+            const rectWidth = (viewportMaxX - viewportMinX) * scale;
+            const rectHeight = (viewportMaxY - viewportMinY) * scale;
+            
+            // Remove existing viewport
+            minimapSvg.selectAll('.minimap-viewport').remove();
+            
+            // Add new viewport rectangle
+            const viewportRect = minimapSvg.append('rect')
+                .attr('class', 'minimap-viewport')
+                .attr('x', Math.max(0, rectX))
+                .attr('y', Math.max(0, rectY))
+                .attr('width', Math.min(rectWidth, minimapWidth - Math.max(0, rectX)))
+                .attr('height', Math.min(rectHeight, minimapHeight - Math.max(0, rectY)));
+            
+            // Make viewport draggable for navigation
+            viewportRect.call(d3.drag()
+                .on('drag', (event) => {
+                    const dx = event.dx / scale;
+                    const dy = event.dy / scale;
+                    
+                    // Update main graph transform
+                    const currentTransform = d3.zoomTransform(svg.node());
+                    const newTransform = currentTransform.translate(-dx * currentTransform.k, -dy * currentTransform.k);
+                    svg.call(zoomHandler.transform, newTransform);
+                })
+            );
+        }
+        
+        /**
+         * Fit graph to screen
+         */
+        function fitGraphToScreen() {
+            if (!svg || !graphData) return;
+            
+            const container = document.getElementById('graph');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            const xs = graphData.nodes.map(d => d.x || 0);
+            const ys = graphData.nodes.map(d => d.y || 0);
+            const minX = Math.min(...xs), maxX = Math.max(...xs);
+            const minY = Math.min(...ys), maxY = Math.max(...ys);
+            
+            const bboxWidth = Math.max(1, maxX - minX);
+            const bboxHeight = Math.max(1, maxY - minY);
+            const padding = 80;
+            
+            const scale = Math.min(
+                (width - padding * 2) / bboxWidth,
+                (height - padding * 2) / bboxHeight,
+                2
+            );
+            
+            const centerX = (minX + maxX) / 2;
+            const centerY = (minY + maxY) / 2;
+            
+            const transform = d3.zoomIdentity
+                .translate(width / 2, height / 2)
+                .scale(scale)
+                .translate(-centerX, -centerY);
+            
+            svg.transition().duration(750).call(zoomHandler.transform, transform);
+        }
+        
+        /**
+         * Toggle shortcuts panel
+         */
+        function toggleShortcutsPanel() {
+            const panel = document.getElementById('shortcuts-panel');
+            panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+        }
+        
+        /**
+         * Export graph functionality
+         */
+        function exportGraph(format) {
+            const menu = document.getElementById('export-menu');
+            menu.style.display = 'none';
+            
+            switch(format) {
+                case 'png':
+                    exportAsPNG();
+                    break;
+                case 'svg':
+                    exportAsSVG();
+                    break;
+                case 'json':
+                    exportAsJSON();
+                    break;
+            }
+        }
+        
+        function exportAsPNG() {
+            try {
+                const svgElement = document.querySelector('#graph svg');
+                if (!svgElement) {
+                    showCopyToast('No graph found to export!');
+                    return;
+                }
+                
+                showCopyToast('Preparing PNG export...');
+                
+                // Get container dimensions
+                const container = document.getElementById('graph');
+                const width = container.clientWidth;
+                const height = container.clientHeight;
+                
+                // Clone SVG and prepare for export
+                const svgClone = svgElement.cloneNode(true);
+                // Preserve current transform by copying viewport transform attribute
+                const origViewport = svgElement.querySelector('g.viewport');
+                const cloneViewport = svgClone.querySelector('g.viewport');
+                if (origViewport && cloneViewport) {
+                    const tAttr = origViewport.getAttribute('transform');
+                    if (tAttr) cloneViewport.setAttribute('transform', tAttr);
+                }
+                
+                // Set proper attributes
+                svgClone.setAttribute('width', width);
+                svgClone.setAttribute('height', height);
+                svgClone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+                svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                svgClone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+                
+                // Add CSS styles inline
+                const styleElement = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+                styleElement.textContent = `
+                    .node circle { fill: #8ecae6; stroke: rgba(0,0,0,0.15); stroke-width: 1.5px; }
+                    .selected { fill: #FF4136; }
+                    .path-node circle { stroke: #5865f2; stroke-width: 3px; }
+                    .path-start circle { fill: #22c55e !important; }
+                    .path-end circle { fill: #f59e0b !important; }
+                    .marked-red { fill: #ef4444 !important; }
+                    .marked-blue { fill: #3b82f6 !important; }
+                    .marked-green { fill: #22c55e !important; }
+                    .marked-yellow { fill: #eab308 !important; }
+                    .marked-purple { fill: #a855f7 !important; }
+                    .marked-pink { fill: #ec4899 !important; }
+                    .marked-orange { fill: #f97316 !important; }
+                    .marked-teal { fill: #14b8a6 !important; }
+                    .link { stroke: #cccccc; stroke-width: 2px; fill: none; }
+                    .path-link { stroke: #5865f2; stroke-width: 3px; }
+                    text { font-family: 'Segoe UI', sans-serif; font-size: 12px; fill: #333; }
+                `;
+                svgClone.insertBefore(styleElement, svgClone.firstChild);
+                
+                // Add background
+                const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                bgRect.setAttribute('width', '100%');
+                bgRect.setAttribute('height', '100%');
+                bgRect.setAttribute('fill', getComputedStyle(container).backgroundColor || '#ffffff');
+                svgClone.insertBefore(bgRect, styleElement.nextSibling);
+                
+                // Create canvas
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const pixelRatio = window.devicePixelRatio || 1;
+                
+                canvas.width = width * pixelRatio;
+                canvas.height = height * pixelRatio;
+                canvas.style.width = width + 'px';
+                canvas.style.height = height + 'px';
+                ctx.scale(pixelRatio, pixelRatio);
+                
+                // Serialize SVG
+                const svgData = new XMLSerializer().serializeToString(svgClone);
+                const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(svgBlob);
+                
+                const img = new Image();
+                img.onload = () => {
+                    // Fill background
+                    ctx.fillStyle = getComputedStyle(container).backgroundColor || '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
+                    
+                    // Draw image
+                    ctx.drawImage(img, 0, 0, width, height);
+                    
+                    // Download
+                    canvas.toBlob((blob) => {
+                        const link = document.createElement('a');
+                        link.download = `database-graph-${Date.now()}.png`;
+                        link.href = URL.createObjectURL(blob);
+                        link.click();
+                        
+                        URL.revokeObjectURL(link.href);
+                        URL.revokeObjectURL(url);
+                        showCopyToast('Graph exported as PNG!');
+                    }, 'image/png');
+                };
+                
+                img.onerror = (error) => {
+                    console.error('PNG export failed:', error);
+                    URL.revokeObjectURL(url);
+                    showCopyToast('PNG export failed!');
+                };
+                
+                img.src = url;
+                
+            } catch (error) {
+                console.error('PNG export error:', error);
+                showCopyToast('PNG export failed!');
+            }
+        }
+        
+        function exportAsSVG() {
+            const svgElement = document.querySelector('#graph svg');
+            if (!svgElement) return;
+            
+            // Clone and prepare SVG for export
+            const svgClone = svgElement.cloneNode(true);
+            const container = document.getElementById('graph');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            // Preserve current transform by copying viewport transform attribute
+            const origViewport = svgElement.querySelector('g.viewport');
+            const cloneViewport = svgClone.querySelector('g.viewport');
+            if (origViewport && cloneViewport) {
+                const tAttr = origViewport.getAttribute('transform');
+                if (tAttr) cloneViewport.setAttribute('transform', tAttr);
+            }
+            
+            // Set proper dimensions and background
+            svgClone.setAttribute('width', width);
+            svgClone.setAttribute('height', height);
+            svgClone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            
+            // Add background rectangle
+            const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            bgRect.setAttribute('width', '100%');
+            bgRect.setAttribute('height', '100%');
+            bgRect.setAttribute('fill', getComputedStyle(container).backgroundColor || '#ffffff');
+            svgClone.insertBefore(bgRect, svgClone.firstChild);
+            
+            const data = new XMLSerializer().serializeToString(svgClone);
+            const blob = new Blob([data], { type: 'image/svg+xml' });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement('a');
+            link.download = 'database-graph.svg';
+            link.href = url;
+            link.click();
+            
+            URL.revokeObjectURL(url);
+            showCopyToast('Graph exported as SVG!');
+        }
+        
+        function exportAsJSON() {
+            try {
+                // Get current visible nodes (if filtered)
+                const visibleNodes = [];
+                const visibleLinks = [];
+                
+                d3.selectAll('.node').each(function(d) {
+                    const opacity = d3.select(this).style('opacity');
+                    if (!opacity || parseFloat(opacity) > 0.5) {
+                        visibleNodes.push(d);
+                    }
+                });
+                
+                d3.selectAll('.links line').each(function(d) {
+                    const opacity = d3.select(this).style('opacity');
+                    if (!opacity || parseFloat(opacity) > 0.5) {
+                        visibleLinks.push(d);
+                    }
+                });
+                
+                const data = {
+                    metadata: {
+                        exportDate: new Date().toISOString(),
+                        totalNodes: graphData.nodes.length,
+                        visibleNodes: visibleNodes.length,
+                        totalLinks: graphData.links.length,
+                        visibleLinks: visibleLinks.length,
+                        selectedPath: selectedNodesForPath.length > 0 ? selectedNodesForPath : null
+                    },
+                    visibleGraph: {
+                        nodes: visibleNodes,
+                        links: visibleLinks
+                    },
+                    fullGraph: {
+                        nodes: graphData.nodes,
+                        links: graphData.links
+                    },
+                    selectedAttributes: selectedAttributes,
+                    currentView: {
+                        transform: svg ? d3.zoomTransform(svg.node()) : null,
+                        multiSelectMode: multiSelectMode
+                    }
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                
+                const link = document.createElement('a');
+                link.download = `database-graph-${Date.now()}.json`;
+                link.href = url;
+                link.click();
+                
+                URL.revokeObjectURL(url);
+                showCopyToast('Graph data exported!');
+                
+            } catch (error) {
+                console.error('JSON export failed:', error);
+                showCopyToast('JSON export failed!');
+            }
+        }
+        
+        /**
+         * Performance monitoring
+         */
+        function updatePerformance() {
+            const now = performance.now();
+            performanceMonitor.frameCount++;
+            
+            if (now - performanceMonitor.lastTime >= 1000) {
+                performanceMonitor.fps = Math.round((performanceMonitor.frameCount * 1000) / (now - performanceMonitor.lastTime));
+                performanceMonitor.lastTime = now;
+                performanceMonitor.frameCount = 0;
+                
+                const indicator = document.getElementById('perf-indicator');
+                if (indicator.style.display !== 'none') {
+                    indicator.textContent = `FPS: ${performanceMonitor.fps} | Nodes: ${graphData?.nodes?.length || 0}`;
+                }
+            }
+            
+            requestAnimationFrame(updatePerformance);
+        }
+        
+        // Start performance monitoring
+        updatePerformance();
+
+        // ═══════════════════════════════════════════════════════════════
+        // COLUMN SELECTION MANAGEMENT
+        // ═══════════════════════════════════════════════════════════════
+        
+        /**
+         * Clear all selected table columns/attributes
+         * Resets both the selectedAttributes object and any visible checkboxes
+         */
+        document.getElementById('clearColumns').onclick = () => {
+            // Clear the selectedAttributes data structure
+            for (const tbl in selectedAttributes) delete selectedAttributes[tbl];
+            
+            // Uncheck all checkboxes in any currently open tooltip
+            d3.selectAll("input[type='checkbox']").property('checked', false);
+            
+            console.log('All column selections cleared');
+        };
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>jsPlumb Mapping</title>
+  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+  <style>
+    .panel {
+      border: 1px solid #ccc;
+      padding: 10px;
+      margin: 10px;
+      width: 45%;
+      height: 400px;
+      overflow-y: auto;
+      position: relative;
+      display: inline-block;
+      vertical-align: top;
+    }
+
+    .item-list {
+      list-style-type: none;
+      padding: 0;
+      position: relative;
+    }
+
+    .item {
+      position: absolute;
+      padding: 10px;
+      background: #f9f9f9;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .controls {
+      margin: 20px 0;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button id="save-mapping-btn" class="btn btn-success">Save Mapping</button>
+    <button id="load-mapping-btn" class="btn btn-info">Load Mapping</button>
+  </div>
+  <div class="panel" id="left-panel">
+    <h5>Source Panel</h5>
+    <button id="add-left-item-btn" class="btn btn-primary">Add Item</button>
+    <ul id="left-items" class="item-list"></ul>
+  </div>
+  <div class="panel" id="right-panel">
+    <h5>Target Panel</h5>
+    <button id="add-right-item-btn" class="btn btn-primary">Add Item</button>
+    <ul id="right-items" class="item-list"></ul>
+  </div>
+
+  <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsPlumb/2.15.6/js/jsplumb.min.js"></script>
+
+  <script>
+    // Initialize jsPlumb instance
+    const instance = jsPlumb.getInstance({
+        Connector: ['Bezier', { curviness: 50 }],
+        Anchors: ['Right', 'Left'],
+        Endpoint: ['Dot', { radius: 5 }],
+        PaintStyle: { stroke: '#5c96bc', strokeWidth: 2 },
+        EndpointStyle: { fill: '#5c0011' },
+    });
+
+    // Store saved mappings
+    let savedMappings = {};
+
+    // Function to dynamically add an item
+    function addItem(panelId, listId, itemValue = '') {
+    const panel = document.getElementById(panelId);
+    const itemList = document.getElementById(listId);
+
+    // Create a new item element
+    const newItem = document.createElement('li');
+    newItem.className = 'item';
+    newItem.id = `${panelId}-item-${Date.now()}`;
+    newItem.innerHTML = `
+        <input type="text" value="${itemValue}" placeholder="Enter value">
+        <button class="delete-btn">&times;</button>
+    `;
+
+    // Append to the panel's list
+    itemList.appendChild(newItem);
+
+    // Add endpoints for linking
+    instance.addEndpoint(newItem, {
+        anchor: panelId === 'left-panel' ? 'Right' : 'Left',
+        isSource: panelId === 'left-panel',
+        isTarget: panelId === 'right-panel',
+        maxConnections: -1,
+    });
+
+    // Make the item draggable
+    instance.draggable(newItem);
+
+    // Handle delete functionality
+    newItem.querySelector('.delete-btn').addEventListener('click', () => {
+        instance.deleteConnectionsForElement(newItem);
+        newItem.remove();
+    });
+
+    return newItem;
+    }
+
+    // Function to save the current mapping
+    function saveMapping(mapId) {
+    const connections = instance.getConnections();
+    const elements = document.querySelectorAll('.item');
+
+    // Save elements and connections
+    const mapping = {
+        elements: Array.from(elements).map((el) => ({
+        id: el.id,
+        value: el.querySelector('input') ? el.querySelector('input').value : '',
+        top: el.style.top,
+        left: el.style.left,
+        parentPanel: el.closest('.panel').id,
+        })),
+        connections: connections.map((conn) => ({
+        sourceId: conn.sourceId,
+        targetId: conn.targetId,
+        })),
+    };
+
+    savedMappings[mapId] = mapping;
+    alert(`Mapping "${mapId}" saved!`);
+    }
+
+    // Function to load a mapping
+    function loadMapping(mapId) {
+    const mapping = savedMappings[mapId];
+    if (!mapping) {
+        alert(`No mapping found for "${mapId}"`);
+        return;
+    }
+
+    // Clear existing connections and elements
+    instance.deleteEveryConnection();
+    document.querySelectorAll('.item').forEach((el) => el.remove());
+
+    // Recreate elements and connections
+    const elementMap = {};
+    mapping.elements.forEach((el) => {
+        const panel = document.getElementById(el.parentPanel);
+        const list = panel.querySelector('.item-list');
+
+        const newItem = addItem(el.parentPanel, list.id, el.value);
+        // newItem.style.top = el.top;
+        // newItem.style.left = el.left;
+        // elementMap[el.id] = newItem;
+    });
+
+    mapping.connections.forEach((conn) => {
+        if (elementMap[conn.sourceId] && elementMap[conn.targetId]) {
+            debugger
+        instance.connect({
+            source: conn.sourceId,
+            target: conn.targetId,
+        });
+        }
+    });
+
+    alert(`Mapping "${mapId}" loaded!`);
+    }
+
+    // Attach event listeners
+    document.getElementById('add-left-item-btn').addEventListener('click', () => {
+    addItem('left-panel', 'left-items');
+    });
+
+    document.getElementById('add-right-item-btn').addEventListener('click', () => {
+    addItem('right-panel', 'right-items');
+    });
+
+    document.getElementById('save-mapping-btn').addEventListener('click', () => {
+    const mapId = prompt('Enter a name for this mapping:');
+    if (mapId) saveMapping(mapId);
+    });
+
+    document.getElementById('load-mapping-btn').addEventListener('click', () => {
+    const mapId = prompt('Enter the name of the mapping to load:');
+    if (mapId) loadMapping(mapId);
+    });
+
+  </script>
+</body>
+</html>
